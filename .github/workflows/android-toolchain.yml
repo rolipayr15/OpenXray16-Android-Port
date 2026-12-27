@@ -24,9 +24,45 @@ on:
       - "Externals/LuaJIT-proj/**"
       - "soc-master-server/**"
   workflow_dispatch:
+    inputs:
+      apk_artifact:
+        description: Optional existing APK artifact ID to verify and repack
+        required: false
+        type: string
 
 jobs:
+  repack:
+    if: inputs.apk_artifact != ''
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - name: Verify the original download and APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ inputs.apk_artifact }}
+        run: |
+          set -eu
+          [[ "$ARTIFACT" =~ ^[0-9]+$ ]]
+          endpoint="repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT"
+          gh api "$endpoint" > metadata.json
+          test "$(jq -r .name metadata.json)" = openxray-android-host-debug
+          gh api "$endpoint/zip" > original.zip
+          echo "$(jq -r '.digest | sub("^sha256:";"")' metadata.json)  original.zip" | sha256sum -c
+          unzip -tq original.zip
+          unzip -p original.zip app-debug.apk > app-debug.apk
+          unzip -tq app-debug.apk
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify app-debug.apk
+          sha256sum app-debug.apk | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openxray-android-verified
+          path: app-debug.apk
+          compression-level: 0
+          if-no-files-found: error
+
   smoke-test:
+    if: inputs.apk_artifact == ''
     name: Build ARM64 host APK
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -103,6 +139,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: openxray-android-host-debug
+          compression-level: 0
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
