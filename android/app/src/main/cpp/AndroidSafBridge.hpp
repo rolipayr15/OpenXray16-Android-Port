@@ -17,3 +17,7 @@ bool AndroidSafListDirectory(const char* relativePath, std::vector<AndroidSafEnt
 int AndroidSafOpenFile(const char* relativePath);
 bool AndroidSafSyncLoose(const char* prefix);
 void AndroidNotifyFirstFrame();
+
+// The preparation worker calls the same SAF methods before SDL has an Activity.
+#include <jni.h>
+void AndroidSetPreparationTarget(JNIEnv* env, jobject target);

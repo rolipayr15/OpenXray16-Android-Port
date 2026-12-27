@@ -203,6 +203,12 @@ public final class LauncherActivity extends Activity {
                 launchProfile(activeProfile, false);
         });
         content.addView(launchButton, matchWidthWithTopMargin(16));
+        Button refresh = button("Обновить кэш и запустить", false);
+        refresh.setOnClickListener(view -> {
+            if (saveEditorToActiveProfile(true))
+                launchProfile(activeProfile, false, true);
+        });
+        content.addView(refresh, matchWidthWithTopMargin(10));
         Button logs = button("Сохранить логи последней игры (.zip)", false);
         logs.setOnClickListener(view -> {
             if (!GameDiagnostics.available(this)) {
@@ -466,11 +472,16 @@ public final class LauncherActivity extends Activity {
     }
 
     private void launchProfile(Profile profile, boolean fromShortcut) {
+        launchProfile(profile, fromShortcut, false);
+    }
+
+    private void launchProfile(Profile profile, boolean fromShortcut, boolean refresh) {
         if (profile == null || !hasPersistedReadPermission(profile.gameDataUri)) {
             Toast.makeText(this, "Профилю нужен доступ к каталогу игровых файлов", Toast.LENGTH_LONG).show();
             return;
         }
-        Intent intent = new Intent(this, OpenXRayActivity.class);
+        Intent intent = new Intent(this, PreparationActivity.class);
+        intent.putExtra(PreparationService.REFRESH, refresh);
         intent.putExtra(OpenXRayActivity.EXTRA_GAME_DATA_URI, profile.gameDataUri);
         intent.putExtra(OpenXRayActivity.EXTRA_PROFILE_ID, profile.id);
         intent.putExtra(OpenXRayActivity.EXTRA_PROFILE_NAME, profile.name);

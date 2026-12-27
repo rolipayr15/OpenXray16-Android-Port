@@ -35,6 +35,8 @@
 #include <cstring>
 #include <dirent.h>
 #include <sstream>
+#include <fstream>
+#include <iomanip>
 #include <unordered_set>
 #include <vector>
 #include <jpeglib.h>
@@ -783,7 +785,7 @@ bool DetectGameLayout(const std::vector<SafDiscoveredFile>& files, GameLayout& l
     return !layout.archives.empty() || layout.flavor != GameFlavor::Unknown;
 }
 
-void RemoveStaleMirrorSymlinks(const std::string& root)
+void RemoveStaleMirrorSymlinks(const std::string& root, bool top = true)
 {
     DIR* directory = opendir(root.c_str());
     if (!directory)
@@ -793,6 +795,9 @@ void RemoveStaleMirrorSymlinks(const std::string& root)
     {
         if (std::strcmp(entry->d_name, ".") == 0 || std::strcmp(entry->d_name, "..") == 0)
             continue;
+        // Loose assets and saves never contain descriptor-backed archive links.
+        if (top && (!std::strcmp(entry->d_name, "gamedata") || !std::strcmp(entry->d_name, "_appdata_")))
+            continue;
         const std::string path = root + "/" + entry->d_name;
         struct stat status{};
         if (lstat(path.c_str(), &status) != 0)
@@ -800,7 +805,7 @@ void RemoveStaleMirrorSymlinks(const std::string& root)
         if (S_ISLNK(status.st_mode))
             unlink(path.c_str());
         else if (S_ISDIR(status.st_mode))
-            RemoveStaleMirrorSymlinks(path);
+            RemoveStaleMirrorSymlinks(path, false);
     }
     closedir(directory);
 }
@@ -1035,7 +1040,67 @@ bool VerifyGameConfigurationGraph()
         systemConfig.section_count(), gameConfig.section_count());
     return true;
 }
+// Persist only the resolved layout. Archive descriptors are process-local
+// and must be opened again when the game starts.
+bool ReadPreparedLayout(const std::string& path, std::vector<SafDiscoveredFile>& files, GameLayout& layout)
+{
+    std::ifstream input(path);
+    int flavor;
+    size_t count;
+    if (!(input >> flavor >> layout.loose.system >> std::quoted(layout.gameRoot) >>
+          std::quoted(layout.fsgameContent) >> count) || flavor < 0 ||
+        flavor > static_cast<int>(GameFlavor::CallOfPripyat) || count > 65536 ||
+        layout.fsgameContent.empty())
+        return false;
+    layout.flavor = static_cast<GameFlavor>(flavor);
+    files.resize(count);
+    for (auto& file : files)
+    {
+        if (!(input >> std::quoted(file.path) >> std::quoted(file.archiveName) >> file.archiveNeedsRename))
+            return false;
+        layout.archives.push_back(&file);
+    }
+    return true;
+}
+
+bool PrepareProfile(const std::string& path)
+{
+    std::vector<SafDiscoveredFile> files;
+    GameLayout layout;
+    if (!AndroidSafWalkTree(files) || !DetectGameLayout(files, layout) ||
+        (!layout.loose.system && layout.archives.empty()))
+    {
+        __android_log_write(ANDROID_LOG_ERROR, LogTag, "No usable installation or SAF scan failed");
+        return false;
+    }
+    const std::string prefix = layout.loose.direct ? "" :
+        (layout.gameRoot.empty() ? "gamedata/" : layout.gameRoot + "/gamedata/");
+    if (!AndroidSafSyncLoose(prefix.c_str()))
+        return false;
+    std::ofstream out(path, std::ios::trunc);
+    out << static_cast<int>(layout.flavor) << ' ' << layout.loose.system << ' '
+        << std::quoted(layout.gameRoot) << ' ' << std::quoted(layout.fsgameContent) << ' '
+        << layout.archives.size() << '\n';
+    for (const auto* file : layout.archives)
+        out << std::quoted(file->path) << ' ' << std::quoted(file->archiveName) << ' '
+            << file->archiveNeedsRename << '\n';
+    out.close();
+    return out.good();
+}
 } // namespace
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_openxray_android_GameSource_prepare(JNIEnv* env, jobject source, jstring destination)
+{
+    const char* path = env->GetStringUTFChars(destination, nullptr);
+    if (!path)
+        return JNI_FALSE;
+    AndroidSetPreparationTarget(env, source);
+    const bool ok = PrepareProfile(path);
+    AndroidSetPreparationTarget(nullptr, nullptr);
+    env->ReleaseStringUTFChars(destination, path);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
 
 int main(int argc, char** argv)
 {
@@ -1063,19 +1128,15 @@ int main(int argc, char** argv)
     else
         __android_log_write(ANDROID_LOG_INFO, LogTag, "Custom master disabled; using compatibility backend");
 
-    // Recursively discover archives and the game's own fsgame.ltx across the
-    // whole selected tree, so licensed SoC/CS/CoP installs, repacks and mods
-    // with custom layouts all work without a hardcoded path.
     std::vector<SafDiscoveredFile> treeFiles;
-    if (!AndroidSafWalkTree(treeFiles))
+    GameLayout layout;
+    if (!ReadPreparedLayout(std::string(appFilesPath) + "/layout-v1", treeFiles, layout))
     {
-        __android_log_write(ANDROID_LOG_ERROR, LogTag, "Could not walk the selected game-data tree");
+        __android_log_write(ANDROID_LOG_ERROR, LogTag, "Invalid profile index, refresh game cache");
         return 20;
     }
-    __android_log_print(ANDROID_LOG_INFO, LogTag, "Walked selected tree: %zu files", treeFiles.size());
-
-    GameLayout layout;
-    const bool gameDetected = DetectGameLayout(treeFiles, layout);
+    const bool gameDetected = layout.loose.system || !layout.archives.empty();
+    __android_log_write(ANDROID_LOG_INFO, LogTag, "Loaded prepared profile without SAF traversal");
     SelectMasterGame(layout.flavor == GameFlavor::CallOfPripyat ? MasterGame::CallOfPripyat :
         layout.flavor == GameFlavor::ClearSky ? MasterGame::ClearSky : MasterGame::SoC);
     __android_log_print(ANDROID_LOG_INFO, LogTag, "Master list: %s", MasterGameName());
@@ -1146,15 +1207,6 @@ int main(int argc, char** argv)
     }
     __android_log_print(ANDROID_LOG_INFO, LogTag,
         "xrGame Android runtime link probe passed (game_PlayerState=%u bytes)", playerStateSize);
-
-    const std::string loosePrefix = layout.loose.direct ? "" :
-        (layout.gameRoot.empty() ? "gamedata/" : layout.gameRoot + "/gamedata/");
-    if (!AndroidSafSyncLoose(loosePrefix.c_str()))
-    {
-        __android_log_write(ANDROID_LOG_ERROR, LogTag, "Failed to prepare loose game resources");
-        SDL_Quit();
-        return 20;
-    }
 
     std::string fixtureConfig;
     const std::string& fsgame = layout.fsgameContent.empty()

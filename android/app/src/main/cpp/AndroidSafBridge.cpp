@@ -9,6 +9,8 @@
 
 namespace
 {
+thread_local JNIEnv* preparationEnv = nullptr;
+thread_local jobject preparationTarget = nullptr;
 constexpr const char* LogTag = "OpenXRay";
 
 bool ClearPendingException(JNIEnv* environment, const char* operation)
@@ -24,8 +26,16 @@ bool ClearPendingException(JNIEnv* environment, const char* operation)
 
 bool GetActivity(JNIEnv*& environment, jobject& activity, jclass& activityClass)
 {
-    environment = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
-    activity = reinterpret_cast<jobject>(SDL_AndroidGetActivity());
+    if (preparationEnv)
+    {
+        environment = preparationEnv;
+        activity = environment->NewLocalRef(preparationTarget);
+    }
+    else
+    {
+        environment = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+        activity = reinterpret_cast<jobject>(SDL_AndroidGetActivity());
+    }
     if (!environment || !activity)
         return false;
 
@@ -181,4 +191,10 @@ void AndroidNotifyFirstFrame()
     ClearPendingException(environment, "first frame notification");
     environment->DeleteLocalRef(activityClass);
     environment->DeleteLocalRef(activity);
+}
+
+void AndroidSetPreparationTarget(JNIEnv* env, jobject target)
+{
+    preparationEnv = env;
+    preparationTarget = target;
 }
