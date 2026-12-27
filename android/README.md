@@ -77,9 +77,13 @@ only. Selecting `gamedata` itself also works with standard level names such as
 `scripts/_g.script` and the rest of the original game resources. Shadow of
 Chernobyl uses `config` instead of `configs`.
 
-The first launch copies loose files to the profile's private storage. Allow
-space for a second copy of the loose assets plus working space for saves and
-updates. The launcher retains read-only
+The first launch indexes loose files in the profile's private storage. The
+importer copies startup assets using up to four workers. Most files in
+`textures`, `sounds`, `meshes` and `levels` are registered with the VFS by
+path and size. The first regular or streaming read copies an indexed file
+atomically, then subsequent reads use the local copy. Keep the source
+available throughout gameplay. The first visit to a level can take longer and
+the local cache can grow to the size of the complete loose installation. The launcher retains read-only
 access to the source. It never writes the PC installation or imports PC saves.
 When no archives are present the host generates Android paths instead of
 using the PC's absolute paths. Mods requiring custom aliases or native Windows
@@ -103,7 +107,7 @@ needs one initial scan even when a loose mirror already exists.
 
 During refresh, files with matching sizes and positive
 modification times are reused within the same source. Providers without this
-metadata require recopying. If a mod preserves both size and timestamp, update
+metadata may require recopying. If a mod preserves both size and timestamp, update
 the changed file's timestamp to trigger a refresh. Case-only duplicates are
 rejected. The log shows `gamedata ready` and the number of files copied.
 
@@ -113,14 +117,16 @@ and C++17 compiler to check detection and mirror updates on a desktop.
 ## Collecting a device report
 
 After leaving the game or relaunching the launcher after a crash, select
-**Сохранить логи последней игры (.zip)** before starting another game. The next
-game replaces the previous session. No upload is performed. Inspect the ZIP
+**Сохранить логи последних 5 запусков (.zip)**. The ZIP groups each launch
+by time and identifier. The `prepare` folder records background work when
+needed and `game` records SDL and engine activity. A normal native return writes
+`engineExit` into `result.txt`. A process crash can prevent that write. No upload is performed. Inspect the ZIP
 before sharing it, since logs and system traces may include private data.
 
 - `session.txt` records the build, device, render settings and, when available
   on API 30+, the process exit reason. `exit.trace` is optional and may be binary.
 - `start.log`, `previous.log` and `latest.log` hold the first and most recent
-  segments of the process log, up to about 6 MiB in total. Android may restrict
+  segments of the process log, up to about 6 MiB per phase. Android may restrict
   logcat access or drop the last messages during a crash.
 - `Present` records summarize 120 CPU-side intervals between successful Vulkan
   presents. They include simulation and stalls and do not measure display scanout.

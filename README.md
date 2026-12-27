@@ -72,8 +72,10 @@ More details and device instructions are in the [Android build guide](android/RE
 4. Press **Start engine host**.
 
 For an [unpacked installation](android/README.md#unpacked-installations),
-choose the folder containing `gamedata`. The first run copies loose assets into
-private storage per profile. Keep enough free space for this copy.
+choose the folder containing `gamedata`. The first run prepares a per-profile index and
+copies startup files. Large asset folders are cached on demand. Leave the
+source available and allow space for the cache to grow. Use **Обновить кэш
+и запустить** after modifying the installation.
 
 The launcher walks the selected tree recursively and finds `gamedata.db*`,
 `resources/*.db*`, `levels/*.db*`, `patches/*.db*`, `localization/*.db*`, `mp/*.db*`
