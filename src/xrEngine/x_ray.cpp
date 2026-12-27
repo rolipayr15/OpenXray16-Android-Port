@@ -15,6 +15,7 @@
 #include "xrNetServer/NET_AuthCheck.h"
 
 #include "IGame_Persistent.h"
+#include "IGame_Level.h"
 #include "LightAnimLibrary.h"
 #include "XR_IOConsole.h"
 
@@ -436,6 +437,15 @@ int CApplication::Run()
         FrameMarkEnd(FRAME_MARK_APPLICATION_RUN);
     } // while (!SDL_QuitRequested())
 
+#ifdef XR_PLATFORM_ANDROID
+    // Android may send SDL_QUIT directly, bypassing the console disconnect.
+    if (g_pGameLevel && g_pGamePersistent)
+    {
+        if (!Engine.Event.Peek("KERNEL:quit"))
+            Engine.Event.Defer("KERNEL:quit");
+        Engine.Event.Signal("KERNEL:disconnect");
+    }
+#endif
     Device.Shutdown();
 
     return 0;

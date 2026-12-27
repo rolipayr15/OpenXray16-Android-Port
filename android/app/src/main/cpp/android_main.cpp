@@ -16,6 +16,7 @@
 #include "AndroidVulkanRenderServices.hpp"
 #include "AndroidVulkanRendererModule.hpp"
 #include "Include/xrAPI/xrAPI.h"
+#include "Include/xrRender/xrRender.h"
 #include "xrEngine/x_ray.h"
 #include "xrGame/xrGame.h"
 #include "xrGameSpy/GameSpy_MasterServer.h"
@@ -1105,6 +1106,7 @@ Java_org_openxray_android_GameSource_prepare(JNIEnv* env, jobject source, jstrin
 
 static int RunAndroidEngine(int argc, char** argv)
 {
+    const bool useGles = std::strcmp(FindArgument(argc, argv, "--renderer"), "gles") == 0;
     const char* appFilesPath = FindArgument(argc, argv, "--app-files-path");
     const char* profileId = FindArgument(argc, argv, "--profile-id");
     const char* renderScale = FindArgument(argc, argv, "--render-scale");
@@ -1294,12 +1296,16 @@ static int RunAndroidEngine(int argc, char** argv)
             commandLine += ' ';
             commandLine += engineArguments;
         }
+        // Vulkan is the default renderer. "gles" selects the upstream GL
+        // renderer (R3-class deferred pipeline, real shaders and materials)
+        // running on OpenGL ES 3.2.
         AndroidVulkanRendererModule rendererModule(appFilesPath);
-        const std::array<RendererModule*, 2> renderModules = { &rendererModule, nullptr };
+        const std::array<RendererModule*, 2> renderModules = {
+            useGles ? xray::render::render_gl::GetRendererModule() : &rendererModule, nullptr };
 
         __android_log_print(ANDROID_LOG_INFO, LogTag,
-            "Starting full xrEngine/xrGame lifecycle with Android Vulkan renderer module (%s mode)",
-            GameFlavorName(layout.flavor));
+            "Starting full xrEngine/xrGame lifecycle with the %s renderer (%s mode)",
+            useGles ? "OpenGL ES" : "Vulkan", GameFlavorName(layout.flavor));
         CApplication application(commandLine.c_str(), &xrGame, renderModules);
         return application.Run();
     }

@@ -30,14 +30,18 @@ public final class OpenXRayActivity extends SDLActivity {
     private final GameDiagnostics diagnostics = new GameDiagnostics();
 
     private GameSource source;
+    public static final String EXTRA_RENDERER = "org.openxray.android.RENDERER";
+    private String renderer = "vulkan";
+    private final java.util.concurrent.ExecutorService voices =
+        java.util.concurrent.Executors.newFixedThreadPool(3);
     private View startup;
     private long started;
 
-    // Called via JNI on the first successful Vulkan present.
+    // Called via JNI on the first successful present.
     public void firstFrameReady() {
         runOnUiThread(() -> {
             if (startup == null) return;
-            Log.i("OpenXRay", "First Vulkan frame after " + (SystemClock.elapsedRealtime() - started) + " ms");
+            Log.i("OpenXRay", "First " + renderer + " frame after " + (SystemClock.elapsedRealtime() - started) + " ms");
             startup.setVisibility(View.GONE);
             startup = null;
         });
@@ -45,6 +49,7 @@ public final class OpenXRayActivity extends SDLActivity {
 
     @Override
     protected void onDestroy() {
+        voices.shutdownNow();
         source.scanCancellation.cancel();
         try {
             super.onDestroy();
@@ -105,6 +110,8 @@ public final class OpenXRayActivity extends SDLActivity {
         if (!profileDirectory.exists())
             profileDirectory.mkdirs();
         appFilesPath = profileDirectory.getAbsolutePath();
+        if ("gles".equals(getIntent().getStringExtra(EXTRA_RENDERER)))
+            renderer = "gles";
         source = new GameSource(this, appFilesPath, gameDataUri);
         File result = new File(profileDirectory, "engine-exit");
         if (result.exists() && !result.delete()) Log.w("OpenXRay", "Cannot reset engine status");
@@ -149,7 +156,27 @@ public final class OpenXRayActivity extends SDLActivity {
 
     @Override
     protected String[] getArguments() {
+        if ("gles".equals(renderer)) {
+            try {
+                File root = new File(appFilesPath, "xr-core-smoke/gamedata/shaders/gl");
+                File stamp = new File(root, ".engine-build");
+                String build = Long.toString(new File(getApplicationInfo().sourceDir).lastModified());
+                if (!stamp.isFile() || !build.equals(new String(java.nio.file.Files.readAllBytes(stamp.toPath()),
+                        java.nio.charset.StandardCharsets.UTF_8))) {
+                    installShaders("openxray/gl", root);
+                    java.nio.file.Files.write(stamp.toPath(), build.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+            } catch (java.io.IOException error) {
+                Log.e("OpenXRay", "GL shader installation failed, using Vulkan", error);
+                renderer = "vulkan";
+            }
+        }
+        for (int i = 0; i < 3; i++) {
+            final int partition = i;
+            voices.execute(() -> warmNpcVoices(partition));
+        }
         return new String[] {
+            "--renderer", renderer,
             "--game-data-uri", gameDataUri,
             "--app-files-path", appFilesPath,
             "--profile-id", profileId,
@@ -160,6 +187,46 @@ public final class OpenXRayActivity extends SDLActivity {
             "--master-port", Integer.toString(masterServerPort),
             "--engine-args", engineArguments
         };
+    }
+
+    private void warmNpcVoices(int partition) {
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+        long start = SystemClock.elapsedRealtime();
+        int count = 0;
+        try (java.io.BufferedReader index = java.nio.file.Files.newBufferedReader(
+                new File(appFilesPath, "assets-v1").toPath())) {
+            String line;
+            int item = 0;
+            while (!Thread.currentThread().isInterrupted() && (line = index.readLine()) != null) {
+                String[] fields = line.split("\t", 4);
+                if (fields.length != 4 || !fields[2].startsWith("sounds/characters_voice/human") ||
+                        !fields[2].endsWith(".ogg") || item++ % 3 != partition) continue;
+                if (source.fetch(fields[2], fields[3], Long.parseLong(fields[0]), Long.parseLong(fields[1])))
+                    count++;
+            }
+            Log.i("OpenXRay", "NPC voice cache worker " + partition + " files=" + count +
+                    " ms=" + (SystemClock.elapsedRealtime() - start));
+        } catch (java.io.IOException | NumberFormatException error) {
+            Log.w("OpenXRay", "NPC voice prefetch unavailable", error);
+        }
+    }
+
+    private void installShaders(String path, File destination) throws java.io.IOException {
+        String[] children = getAssets().list(path);
+        if (children != null && children.length > 0) {
+            if (!destination.isDirectory() && !destination.mkdirs())
+                throw new java.io.IOException("Cannot create " + destination);
+            for (String child : children)
+                installShaders(path + "/" + child, new File(destination, child.toLowerCase(java.util.Locale.ROOT)));
+            return;
+        }
+        // Keep shaders supplied by the installation. Refresh only files we installed.
+        File marker = new File(destination.getPath() + ".engine");
+        if (destination.exists() && !marker.exists()) return;
+        try (java.io.InputStream input = getAssets().open(path)) {
+            marker.createNewFile();
+            java.nio.file.Files.copy(input, destination.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 
     /** Keeps SDL touch coordinates normalized to the full-screen View when

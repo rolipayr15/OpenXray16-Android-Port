@@ -1,3 +1,6 @@
+#ifdef __ANDROID__
+void AndroidNotifyFirstFrame();
+#endif
 // glHW.cpp: implementation of the OpenGL specialisation of CHW.
 //////////////////////////////////////////////////////////////////////
 
@@ -107,7 +110,18 @@ void CHW::CreateDevice(SDL_Window* hWnd)
     int version;
     {
         ZoneScopedN("gladLoadGL");
+#if defined(XR_PLATFORM_ANDROID)
+        version = gladLoadGLES2(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress));
+        // The renderer gates its program pipelines and shader cache on the
+        // desktop ARB extensions. Separable programs exist in ES 3.1, but ES
+        // requires the stage interfaces of a pipeline to match exactly (Mali
+        // rejects every VS that writes a varying the PS does not read), so
+        // link VS+PS into one program instead, as on GL without the extension.
+        GLAD_GL_ARB_separate_shader_objects = 0;
+        GLAD_GL_ARB_get_program_binary = GLAD_GL_ES_VERSION_3_0;
+#else
         version = gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress));
+#endif
     }
     if (version == 0)
     {
@@ -180,7 +194,13 @@ void CHW::SetPrimaryAttributes(u32& windowFlags)
 {
     windowFlags |= SDL_WINDOW_OPENGL;
 
+#if defined(XR_PLATFORM_ANDROID)
+    // Mobile GPUs expose OpenGL ES; 3.2 covers separable programs, program
+    // binaries, geometry shaders and border clamping used by this renderer.
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+#else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+#endif
 
     SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
     SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
@@ -193,8 +213,13 @@ void CHW::SetPrimaryAttributes(u32& windowFlags)
 
     if (!strstr(Core.Params, "-no_gl_context"))
     {
+#if defined(XR_PLATFORM_ANDROID)
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 2);
+#else
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#endif
     }
 }
 
@@ -248,6 +273,14 @@ void CHW::Present()
 #endif
 
     SDL_GL_SwapWindow(m_window);
+#ifdef XR_PLATFORM_ANDROID
+    static bool firstSwap = true;
+    if (firstSwap)
+    {
+        firstSwap = false;
+        ::AndroidNotifyFirstFrame();
+    }
+#endif
     CurrentBackBuffer = (CurrentBackBuffer + 1) % BackBufferCount;
 }
 

@@ -1650,7 +1650,9 @@ void AndroidVulkanRenderDevice::SubmitSky()
                 const float directions[6][3] = {
                     {1,-y,-x}, {-1,-y,x}, {x,1,y}, {x,-1,-y}, {x,-y,1}, {-x,-y,-1}};
                 const auto& d = directions[face];
-                vertices[face*4+corner] = {d[0],d[1],d[2], 1,1,1, u,v, float(face%3),float(face/3)};
+                // X-Ray hbox_verts maps the bottom edge of each side to the horizon.
+                const float height = d[1] < 0.f ? -0.01f : d[1];
+                vertices[face*4+corner] = {d[0],height,d[2], 1,1,1, u,v, float(face%3),float(face/3)};
             }
             const unsigned order[] = {0,1,2,2,1,3};
             for (unsigned j = 0; j < 6; ++j)

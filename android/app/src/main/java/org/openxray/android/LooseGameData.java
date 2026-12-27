@@ -177,16 +177,25 @@ final class LooseGameData {
 
     private static final ThreadLocal<byte[]> buffer = ThreadLocal.withInitial(() -> new byte[128 * 1024]);
 
-    static synchronized void fetch(Path profile, String relative, Entry entry, Source source) throws IOException {
+    // Separate temporary files let voice prefetch and foreground reads overlap.
+    private static final Object[] fetchLocks = new Object[64];
+    static {
+        for (int i = 0; i < fetchLocks.length; i++) fetchLocks[i] = new Object();
+    }
+
+    static void fetch(Path profile, String relative, Entry entry, Source source) throws IOException {
         Path root = profile.resolve("xr-core-smoke/gamedata");
         Path path = root.resolve(relative).normalize();
         if (!path.startsWith(root) || path.equals(root) || !root.resolve(relative).equals(path))
             throw new IOException("Invalid asset path");
-        if (Files.isRegularFile(path) && Files.size(path) == entry.size) return;
-        Files.createDirectories(path.getParent());
-        Path part = profile.resolve("asset-part");
-        Files.deleteIfExists(part);
-        copy(source, entry, path, part, buffer.get());
+        int stripe = relative.hashCode() & (fetchLocks.length - 1);
+        synchronized (fetchLocks[stripe]) {
+            if (Files.isRegularFile(path) && Files.size(path) == entry.size) return;
+            Files.createDirectories(path.getParent());
+            Path part = profile.resolve("asset-part-" + stripe);
+            Files.deleteIfExists(part);
+            copy(source, entry, path, part, buffer.get());
+        }
     }
 
     private static void copy(Source source, Entry entry, Path path, Path part, byte[] buffer)
