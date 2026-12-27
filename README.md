@@ -71,6 +71,10 @@ More details and device instructions are in the [Android build guide](android/RE
 3. Open the launcher and choose the installation root directory with the system folder picker.
 4. Press **Start engine host**.
 
+For an [unpacked installation](android/README.md#unpacked-installations),
+choose the folder containing `gamedata`. The first run copies loose assets into
+private storage per profile. Keep enough free space for this copy.
+
 The launcher walks the selected tree recursively and finds `gamedata.db*`,
 `resources/*.db*`, `levels/*.db*`, `patches/*.db*`, `localization/*.db*`, `mp/*.db*`
 and the game's own `fsgame.ltx`, so licensed SoC/CS/CoP installs and modded layouts

@@ -68,6 +68,32 @@ For logs:
 adb logcat -s OpenXRay
 ```
 
+## Unpacked installations
+
+For Call of Pripyat, select the folder containing `gamedata` and, if available,
+`Stalker-COP.exe` and `fsgame.ltx`. The Windows executable is a title marker
+only. Selecting `gamedata` itself also works with standard level names such as
+`levels/zaton`. A full loose tree needs `configs/system.ltx`, `configs/game.ltx`,
+`scripts/_g.script` and the rest of the original game resources. Shadow of
+Chernobyl uses `config` instead of `configs`.
+
+The first launch copies loose files to the profile's private storage. Allow
+space for a second copy of the loose assets plus working space for saves and
+updates. Leave the app open during preparation. The launcher retains read-only
+access to the source. It never writes the PC installation or imports PC saves.
+When no archives are present the host generates Android paths instead of
+using the PC's absolute paths. Mods requiring custom aliases or native Windows
+libraries may still fail.
+
+Each launch enumerates the source again. Files with matching sizes and positive
+modification times are reused within the same source. Providers without this
+metadata require recopying. If a mod preserves both size and timestamp, update
+the changed file's timestamp to trigger a refresh. Case-only duplicates are
+rejected. The log shows `gamedata ready` and the number of files copied.
+
+Run `bash misc/android/tests/check-loose.sh` from the repository root with a JDK
+and C++17 compiler to check detection and mirror updates on a desktop.
+
 ## Collecting a device report
 
 After leaving the game or relaunching the launcher after a crash, select
@@ -116,8 +142,8 @@ Intro movies and the animated main-menu background use original game resources a
   (their render services are still no-ops).
 - World normals use the model rotation. Non-uniform scale still needs an
   inverse-transpose normal transform. Distance fog uses the active weather.
-- Loose (unarchived) `gamedata` files are not mounted through SAF descriptors yet;
-  only archives are mirrored. Loose overlays are the next discovery milestone.
+- Loose assets consume additional private storage per profile. Overlay priority
+  with modified archives still needs testing on devices.
 - Encrypted/corrupted `*.db.ntp` archives (ransomware damage) are skipped, not
   recovered; replace them with clean copies.
 - Textures accumulate across level loads (the UI texture cache is only cleared on
