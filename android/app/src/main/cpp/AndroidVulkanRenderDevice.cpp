@@ -1064,6 +1064,14 @@ void AndroidVulkanRenderDevice::level_Load(IReader* level)
     if (!level || !initialized)
         return;
 
+    Uint32 phaseStart = SDL_GetTicks();
+    auto reportPhase = [&](const char* phase)
+    {
+        const Uint32 now = SDL_GetTicks();
+        __android_log_print(ANDROID_LOG_INFO, LogTag, "Android level load: %s %u ms", phase, now - phaseStart);
+        phaseStart = now;
+    };
+    __android_log_write(ANDROID_LOG_INFO, LogTag, "Android level load: starting level.geom");
     CStreamReader* geometry = FS.rs_open("$level$", "level.geom");
     if (!geometry)
     {
@@ -1087,6 +1095,7 @@ void AndroidVulkanRenderDevice::level_Load(IReader* level)
         return;
     }
 
+    reportPhase("geometry decode");
     IReader* visuals = level->open_chunk(fsL_VISUALS);
     if (!visuals)
     {
@@ -1134,6 +1143,7 @@ void AndroidVulkanRenderDevice::level_Load(IReader* level)
         shaders->close();
     }
 
+    reportPhase("material table");
     for (std::uint32_t visualIndex = 0;; ++visualIndex)
     {
         IReader* visual = visuals->open_chunk(visualIndex);
@@ -1294,6 +1304,7 @@ void AndroidVulkanRenderDevice::level_Load(IReader* level)
         return left.firstIndex < right.firstIndex;
     });
 
+    reportPhase("visuals, textures and draw sorting");
     levelMesh = renderer.CreateWorldMesh(vertices.data(), vertices.size(), indices.data(), indices.size());
     if (levelMesh == 0)
     {
@@ -1308,7 +1319,9 @@ void AndroidVulkanRenderDevice::level_Load(IReader* level)
     __android_log_print(ANDROID_LOG_INFO, LogTag,
         "Android Vulkan: uploaded level geometry: %zu vertices, %zu indices, %zu draws (%zu detailed)",
         vertices.size(), indices.size(), levelDraws.size(), detailedDraws);
+    reportPhase("mesh upload");
     LoadLevelDetails();
+    reportPhase("level details");
     AndroidTouchControlsSetGameplayActive(true);
 }
 

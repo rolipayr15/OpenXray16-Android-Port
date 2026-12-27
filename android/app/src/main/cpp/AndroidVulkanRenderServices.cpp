@@ -175,8 +175,10 @@ bool LoadUiTexture(AndroidVulkanRenderDevice& device, const char* requestedName,
         return false;
     }
 
+    // CreateUiTexture uploads only level zero. Avoid decoding the unused DDS mip chain.
+    const gli::texture2d baseLevel(gli::texture2d(source), 0, 0);
     gli::texture2d decoded = gli::convert(
-        gli::texture2d(source), gli::FORMAT_RGBA8_UNORM_PACK8);
+        baseLevel, gli::FORMAT_RGBA8_UNORM_PACK8);
     if (decoded.empty())
         return false;
 
