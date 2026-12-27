@@ -55,7 +55,7 @@ public final class PreparationService extends Service {
     static boolean ready(Context context, Intent intent) {
         String profile = intent.getStringExtra(OpenXRayActivity.EXTRA_PROFILE_ID);
         File dir = directory(context, profile);
-        return new File(dir, "layout-v1").length() > 0 &&
+        return new File(dir, "layout-v1").length() > 0 && new File(dir, "assets-v1").isFile() &&
             new File(dir, "xr-core-smoke/gamedata").isDirectory() &&
             intent.getStringExtra(OpenXRayActivity.EXTRA_GAME_DATA_URI).equals(
                 context.getSharedPreferences("prepared-v1", MODE_PRIVATE).getString(profile, null));
@@ -116,7 +116,7 @@ public final class PreparationService extends Service {
             return START_NOT_STICKY;
         }
         diagnostics.start(this, intent.getIntExtra(OpenXRayActivity.EXTRA_RENDER_SCALE, 100),
-            intent.getIntExtra(OpenXRayActivity.EXTRA_VIEW_DISTANCE, 100));
+            intent.getIntExtra(OpenXRayActivity.EXTRA_VIEW_DISTANCE, 100), job.id, "prepare");
         main.postDelayed(report, 1000);
         new Thread(() -> prepare(job), "game-import").start();
         return START_NOT_STICKY;
@@ -153,6 +153,8 @@ public final class PreparationService extends Service {
         job.error = error;
         job.finished = true;
         running = null;
+        diagnostics.record((error == null ? "ready" : error) + " elapsedMs=" +
+            (SystemClock.elapsedRealtime() - job.started) + " files=" + job.source.fileCount);
         diagnostics.stop();
         stopForeground(STOP_FOREGROUND_DETACH);
         notifyStatus(job);

@@ -1,3 +1,4 @@
+#include "xrCore/Android/AndroidLooseAssets.hpp"
 #include <SDL.h>
 #include <AL/alc.h>
 
@@ -1102,7 +1103,7 @@ Java_org_openxray_android_GameSource_prepare(JNIEnv* env, jobject source, jstrin
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
-int main(int argc, char** argv)
+static int RunAndroidEngine(int argc, char** argv)
 {
     const char* appFilesPath = FindArgument(argc, argv, "--app-files-path");
     const char* profileId = FindArgument(argc, argv, "--profile-id");
@@ -1135,6 +1136,8 @@ int main(int argc, char** argv)
         __android_log_write(ANDROID_LOG_ERROR, LogTag, "Invalid profile index, refresh game cache");
         return 20;
     }
+    if (!AndroidLoadAssetIndex(appFilesPath))
+        return 21;
     const bool gameDetected = layout.loose.system || !layout.archives.empty();
     __android_log_write(ANDROID_LOG_INFO, LogTag, "Loaded prepared profile without SAF traversal");
     SelectMasterGame(layout.flavor == GameFlavor::CallOfPripyat ? MasterGame::CallOfPripyat :
@@ -1368,4 +1371,14 @@ int main(int argc, char** argv)
     __android_log_write(ANDROID_LOG_INFO, LogTag, "xrCore lifecycle destroyed cleanly");
     SDL_Quit();
     return rendererFailed ? 16 : 0;
+}
+
+int main(int argc, char** argv)
+{
+    const int status = RunAndroidEngine(argc, argv);
+    __android_log_print(status == 0 ? ANDROID_LOG_INFO : ANDROID_LOG_ERROR, LogTag,
+        "Engine returned status=%d", status);
+    const auto path = std::string(FindArgument(argc, argv, "--app-files-path")) + "/engine-exit";
+    WriteFile(path, std::to_string(status).c_str());
+    return status;
 }

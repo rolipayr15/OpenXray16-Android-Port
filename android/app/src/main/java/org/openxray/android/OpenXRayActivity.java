@@ -49,6 +49,19 @@ public final class OpenXRayActivity extends SDLActivity {
         try {
             super.onDestroy();
         } finally {
+            File result = new File(appFilesPath, "engine-exit");
+            if (result.isFile()) {
+                try {
+                    String code = new String(java.nio.file.Files.readAllBytes(result.toPath()),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                    diagnostics.record("engineExit=" + code);
+                    if (!"0".equals(code))
+                        android.widget.Toast.makeText(this, "Движок завершился с кодом " + code +
+                            ". Сохраните журнал запусков.", android.widget.Toast.LENGTH_LONG).show();
+                } catch (java.io.IOException e) {
+                    Log.w("OpenXRay", "Cannot read engine status", e);
+                }
+            }
             diagnostics.stop();
         }
     }
@@ -93,7 +106,10 @@ public final class OpenXRayActivity extends SDLActivity {
             profileDirectory.mkdirs();
         appFilesPath = profileDirectory.getAbsolutePath();
         source = new GameSource(this, appFilesPath, gameDataUri);
-        diagnostics.start(this, renderScale, viewDistance);
+        File result = new File(profileDirectory, "engine-exit");
+        if (result.exists() && !result.delete()) Log.w("OpenXRay", "Cannot reset engine status");
+        diagnostics.start(this, renderScale, viewDistance,
+            getIntent().getStringExtra(PreparationService.JOB), "game");
         super.onCreate(savedInstanceState);
         if (mBrokenLibraries) return;
         startup = getLayoutInflater().inflate(R.layout.game_startup, mLayout, false);
@@ -185,6 +201,10 @@ public final class OpenXRayActivity extends SDLActivity {
             SDLActivity.onNativeTouch(deviceId, event.getPointerId(index), action,
                 event.getX(index) / width, event.getY(index) / height, pressure);
         }
+    }
+
+    public boolean fetchAsset(String name, String id, long size, long modified) {
+        return source.fetch(name, id, size, modified);
     }
 
     public int openGameDataFile(String path) {

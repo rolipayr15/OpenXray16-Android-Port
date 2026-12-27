@@ -1,3 +1,6 @@
+#include "xrCore/Android/AndroidLooseAssets.hpp"
+#include <fstream>
+#include <mutex>
 #include "AndroidSafBridge.hpp"
 
 #include <SDL_system.h>
@@ -197,4 +200,72 @@ void AndroidSetPreparationTarget(JNIEnv* env, jobject target)
 {
     preparationEnv = env;
     preparationTarget = target;
+}
+
+
+namespace
+{
+std::vector<AndroidLooseAsset> lazyAssets;
+std::vector<unsigned char> localAssets;
+std::mutex fetchMutex;
+}
+
+bool AndroidLoadAssetIndex(const char* profile)
+{
+    std::ifstream in(std::string(profile) + "/assets-v1");
+    if (!in) return false;
+    lazyAssets.clear();
+    std::string line;
+    while (std::getline(in, line))
+    {
+        const auto a = line.find('\t');
+        const auto b = line.find('\t', a + 1);
+        const auto c = line.find('\t', b + 1);
+        if (a == std::string::npos || b == std::string::npos || c == std::string::npos)
+            return false;
+        AndroidLooseAsset asset;
+        asset.name = line.substr(b + 1, c - b - 1);
+        asset.document = line.substr(c + 1);
+        asset.size = static_cast<std::uint32_t>(std::strtoul(line.c_str(), nullptr, 10));
+        asset.modified = std::strtoll(line.c_str() + a + 1, nullptr, 10);
+        if (asset.name.empty() || asset.name[0] == '/' || asset.name.find("../") != std::string::npos ||
+            asset.name.find('\\') != std::string::npos || asset.document.empty() || !asset.size)
+            return false;
+        lazyAssets.push_back(std::move(asset));
+    }
+    localAssets.assign(lazyAssets.size(), 0);
+    __android_log_print(ANDROID_LOG_INFO, LogTag, "Deferred file index: %zu", lazyAssets.size());
+    return in.eof();
+}
+
+const std::vector<AndroidLooseAsset>& AndroidAssetIndex() { return lazyAssets; }
+
+bool AndroidFetchAsset(std::uint32_t oneBasedIndex)
+{
+    const size_t index = oneBasedIndex - 1;
+    if (index >= lazyAssets.size()) return false;
+    std::lock_guard<std::mutex> lock(fetchMutex);
+    if (localAssets[index]) return true;
+    const auto& asset = lazyAssets[index];
+    JNIEnv* env = nullptr;
+    jobject activity = nullptr;
+    jclass cls = nullptr;
+    if (!GetActivity(env, activity, cls)) return false;
+    jmethodID method = env->GetMethodID(cls, "fetchAsset", "(Ljava/lang/String;Ljava/lang/String;JJ)Z");
+    bool ok = false;
+    if (method)
+    {
+        jstring name = env->NewStringUTF(asset.name.c_str());
+        jstring id = name ? env->NewStringUTF(asset.document.c_str()) : nullptr;
+        if (id)
+            ok = env->CallBooleanMethod(activity, method, name, id,
+                static_cast<jlong>(asset.size), static_cast<jlong>(asset.modified)) == JNI_TRUE;
+        if (id) env->DeleteLocalRef(id);
+        if (name) env->DeleteLocalRef(name);
+    }
+    if (ClearPendingException(env, "deferred asset")) ok = false;
+    env->DeleteLocalRef(cls);
+    env->DeleteLocalRef(activity);
+    localAssets[index] = ok;
+    return ok;
 }

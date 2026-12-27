@@ -11,7 +11,7 @@ import android.provider.DocumentsContract;
 
 import java.io.File;
 import java.io.InputStream;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Locale;
 import android.util.Log;
@@ -37,13 +37,31 @@ final class GameSource {
 
     native boolean prepare(String destination);
 
-    private final Map<String, LooseGameData.Entry> documents = new HashMap<>();
+    boolean fetch(String name, String id, long size, long modified) {
+        try {
+            Uri tree = Uri.parse(gameDataUri);
+            LooseGameData.fetch(new File(appFilesPath).toPath(), name,
+                new LooseGameData.Entry(id, size, modified), new LooseGameData.Source() {
+                    public InputStream open(String doc) throws IOException {
+                        return context.getContentResolver().openInputStream(
+                            DocumentsContract.buildDocumentUriUsingTree(tree, doc));
+                    }
+                    public void progress(int completed, int count) { }
+                });
+            return true;
+        } catch (IOException | RuntimeException e) {
+            Log.e("OpenXRay", "Cannot cache " + name, e);
+            return false;
+        }
+    }
+
+    private final Map<String, LooseGameData.Entry> documents = new LinkedHashMap<>();
 
     // Called on the preparation service worker thread once the native layout detector has
     // selected one game root. The empty prefix represents a direct gamedata pick.
     public boolean syncLooseGameData(String prefix) {
         try {
-            Map<String, LooseGameData.Entry> assets = new HashMap<>();
+            Map<String, LooseGameData.Entry> assets = new LinkedHashMap<>();
             for (Map.Entry<String, LooseGameData.Entry> item : documents.entrySet()) {
                 if (item.getValue().size == -2) continue;
                 String path = item.getKey();
@@ -59,8 +77,13 @@ final class GameSource {
             processed = -1;
             total = assets.size();
             lastChange = SystemClock.elapsedRealtime();
+            long begin = SystemClock.elapsedRealtime();
+            int workers = Math.min(4, Math.max(2, Runtime.getRuntime().availableProcessors() / 2));
+            Log.i("OpenXRay", "Import workers=" + workers + " files=" + total);
             int copied = LooseGameData.sync(new File(appFilesPath).toPath(), gameDataUri + "\n" + prefix,
                 assets, new LooseGameData.Source() {
+                    public boolean deferred() { return true; }
+                    public int workers() { return workers; }
                     public InputStream open(String id) throws IOException {
                         scanCancellation.throwIfCanceled();
                         return context.getContentResolver().openInputStream(
@@ -74,7 +97,8 @@ final class GameSource {
                 });
             total = -1;
             lastChange = SystemClock.elapsedRealtime();
-            Log.i("OpenXRay", "gamedata ready: files=" + assets.size() + " copied=" + copied);
+            Log.i("OpenXRay", "gamedata ready: files=" + assets.size() + " copied=" + copied +
+                " elapsedMs=" + (lastChange - begin));
             return true;
         } catch (IOException | RuntimeException e) {
             if (scanCancellation.isCanceled()) return false;

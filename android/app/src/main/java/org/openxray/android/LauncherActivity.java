@@ -209,14 +209,14 @@ public final class LauncherActivity extends Activity {
                 launchProfile(activeProfile, false, true);
         });
         content.addView(refresh, matchWidthWithTopMargin(10));
-        Button logs = button("Сохранить логи последней игры (.zip)", false);
+        Button logs = button("Сохранить логи последних 5 запусков (.zip)", false);
         logs.setOnClickListener(view -> {
             if (!GameDiagnostics.available(this)) {
                 Toast.makeText(this, "Сначала запустите игру", Toast.LENGTH_LONG).show();
                 return;
             }
             new AlertDialog.Builder(this).setTitle("Экспорт диагностики")
-                .setMessage("Архив может содержать пути, сетевые адреса, имена игроков и данные сбоя. Проверьте его перед отправкой. Следующий запуск заменит журнал.")
+                .setMessage("Архив может содержать пути, сетевые адреса, имена игроков и данные сбоя. Проверьте его перед отправкой. Хранятся пять последних запусков, включая подготовку ресурсов.")
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton("Сохранить", (dialog, which) -> startActivityForResult(
                     new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)

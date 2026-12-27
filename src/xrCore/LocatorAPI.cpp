@@ -7,6 +7,7 @@
 
 #if defined(XR_PLATFORM_ANDROID)
 #include "Android/AndroidArchiveDescriptors.hpp"
+#include "Android/AndroidLooseAssets.hpp"
 #endif
 
 #if defined(XR_PLATFORM_WINDOWS)
@@ -270,7 +271,7 @@ const CLocatorAPI::file* CLocatorAPI::Register(
 {
     ZoneScoped;
 
-    string256 temp_file_name;
+    string_path temp_file_name;
     xr_strcpy(temp_file_name, sizeof temp_file_name, name);
     xr_fs_strlwr(temp_file_name);
 
@@ -1121,6 +1122,20 @@ void CLocatorAPI::_initialize(u32 flags, pcstr target_folder, pcstr fs_name)
         }
         r_close(pFSltx);
         R_ASSERT(path_exist("$app_data_root$"));
+#ifdef XR_PLATFORM_ANDROID
+        // Match ordinary loose-file priority. Standard files otherwise use
+        // offset zero, so a nonzero offset here identifies a deferred asset.
+        const auto& assets = AndroidAssetIndex();
+        const FS_Path* dataPath = assets.empty() ? nullptr : get_path("$game_data$");
+        for (size_t i = 0; i < assets.size(); ++i)
+        {
+            const auto& asset = assets[i];
+            string_path full;
+            strconcat(sizeof(full), full, dataPath->m_Path, asset.name.c_str());
+            Register(full, VFS_STANDARD_FILE, 0, static_cast<u32>(i + 1),
+                asset.size, asset.size, static_cast<u32>(asset.modified / 1000));
+        }
+#endif
     };
 
     const size_t M2 = Memory.mem_usage();
@@ -1680,6 +1695,14 @@ T* CLocatorAPI::r_open_impl(pcstr path, pcstr _fname)
     if (!check_for_file(path, _fname, fname, desc))
         return nullptr;
 
+#ifdef XR_PLATFORM_ANDROID
+    // Resolve before either mmap or the streaming reader opens the file.
+    if (desc->vfs == VFS_STANDARD_FILE && desc->ptr && !AndroidFetchAsset(desc->ptr))
+    {
+        Msg("! Cannot fetch Android game asset: %s", fname);
+        return nullptr;
+    }
+#endif
     // OK, analyse
     if (VFS_STANDARD_FILE == desc->vfs)
         file_from_cache(R, fname, sizeof fname, *desc, source_name);
