@@ -10,4 +10,12 @@
     <string name="host_stage_notice">BardOwOeSaLo/r15 (4pda.to) | rolipayr15 (github.com) | @artist.without.face (tiktok) | @cSatana (Telegram)</string>
     <string name="persistent_access_failed">Android did not grant persistent access to this directory.</string>
     <string name="select_readable_directory">Select game-data directory! \ Выберите директорию игры.</string>
+    <string name="startup_scan">Поиск ресурсов · папок %1$d · файлов %2$d</string>
+    <string name="startup_root">Чтение выбранной папки</string>
+    <string name="startup_index">Проверка локальных файлов</string>
+    <string name="startup_import">Подготовка gamedata · %1$d из %2$d</string>
+    <string name="startup_engine">Подключение ресурсов и запуск движка</string>
+    <string name="startup_elapsed">%1$d мин %2$02d с · Первый запуск может занять несколько минут</string>
+    <string name="startup_slow">Нет изменений %1$d с · Если запуск не продолжится, сохраните ZIP в лаунчере</string>
+    <string name="startup_access">Не удалось прочитать папку. Выберите её заново и проверьте доступ.</string>
 </resources>

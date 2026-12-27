@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center" android:background="#101614"
+    android:paddingHorizontal="28dp" android:keepScreenOn="true">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="@string/app_name" android:textSize="24sp" android:textStyle="bold"
+        android:textColor="#E4EDE6"/>
+    <TextView android:id="@+id/startup_stage" android:layout_width="wrap_content"
+        android:layout_height="wrap_content" android:textSize="17sp" android:layout_marginTop="18dp"
+        android:textColor="#D0DBD4" android:gravity="center"/>
+    <ProgressBar android:id="@+id/startup_bar" style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginVertical="12dp" android:indeterminate="true"
+        android:progressTint="#8CCD91" android:indeterminateTint="#8CCD91"/>
+    <TextView android:id="@+id/startup_details" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:textSize="14sp" android:gravity="center"
+        android:ellipsize="middle" android:singleLine="true" android:textColor="#B6C7BA"/>
+    <TextView android:id="@+id/startup_time" android:layout_width="wrap_content"
+        android:layout_height="wrap_content" android:textSize="13sp" android:gravity="center"
+        android:layout_marginTop="12dp" android:textColor="#9EB0A1"/>
+</LinearLayout>

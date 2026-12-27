@@ -5,6 +5,10 @@ import android.database.Cursor;
 import android.util.DisplayMetrics;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.CancellationSignal;
+import android.os.SystemClock;
+import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
 import android.view.InputDevice;
@@ -40,8 +44,62 @@ public final class OpenXRayActivity extends SDLActivity {
 
     private final GameDiagnostics diagnostics = new GameDiagnostics();
 
+    private final CancellationSignal scanCancellation = new CancellationSignal();
+    private volatile int directories, fileCount, processed, total;
+    private volatile String currentPath = "";
+    private volatile long lastChange;
+    private long started, lastReport;
+    private View startup;
+    private TextView stage, details, elapsed;
+    private ProgressBar bar;
+
+    // SDL runs discovery on a worker. Keep the UI and periodic log alive even
+    // while Android's document provider is blocking a single directory query.
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            if (startup == null) return;
+            long now = SystemClock.elapsedRealtime();
+            long seconds = (now - started) / 1000;
+            long idle = (now - lastChange) / 1000;
+            int count = total;
+            String title;
+            if (count < 0) title = getString(R.string.startup_engine);
+            else if (count == 0) title = getString(R.string.startup_scan, directories, fileCount);
+            else if (processed < 0) title = getString(R.string.startup_index);
+            else title = getString(R.string.startup_import, processed, count);
+            stage.setText(title);
+            bar.setIndeterminate(count <= 0 || processed < 0);
+            if (count > 0 && processed >= 0) {
+                bar.setMax(count);
+                bar.setProgress(processed);
+            }
+            String path = currentPath;
+            details.setText(count == 0 && path.isEmpty() ? getString(R.string.startup_root) : path);
+            elapsed.setText(idle >= 30 ? getString(R.string.startup_slow, idle) :
+                getString(R.string.startup_elapsed, seconds / 60, seconds % 60));
+            if (lastReport == 0 || now - lastReport >= 3000) {
+                Log.i("OpenXRay", "Startup " + seconds + "s idle=" + idle + "s " + title + " " + path);
+                lastReport = now;
+            }
+            startup.postDelayed(this, 400);
+        }
+    };
+
+    // Called via JNI on the first successful Vulkan present.
+    public void firstFrameReady() {
+        runOnUiThread(() -> {
+            if (startup == null) return;
+            Log.i("OpenXRay", "First Vulkan frame after " + (SystemClock.elapsedRealtime() - started) + " ms");
+            startup.removeCallbacks(tick);
+            startup.setVisibility(View.GONE);
+            startup = null;
+        });
+    }
+
     @Override
     protected void onDestroy() {
+        scanCancellation.cancel();
+        if (startup != null) startup.removeCallbacks(tick);
         try {
             super.onDestroy();
         } finally {
@@ -90,6 +148,15 @@ public final class OpenXRayActivity extends SDLActivity {
         appFilesPath = profileDirectory.getAbsolutePath();
         diagnostics.start(this, renderScale, viewDistance);
         super.onCreate(savedInstanceState);
+        if (mBrokenLibraries) return;
+        startup = getLayoutInflater().inflate(R.layout.game_startup, mLayout, false);
+        mLayout.addView(startup);
+        stage = startup.findViewById(R.id.startup_stage);
+        details = startup.findViewById(R.id.startup_details);
+        elapsed = startup.findViewById(R.id.startup_time);
+        bar = startup.findViewById(R.id.startup_bar);
+        started = lastChange = SystemClock.elapsedRealtime();
+        tick.run();
     }
 
     @Override
@@ -194,32 +261,29 @@ public final class OpenXRayActivity extends SDLActivity {
                     throw new IOException("Case collision in gamedata: " + name);
             }
             Uri tree = Uri.parse(gameDataUri);
-            if (!assets.isEmpty()) {
-                runOnUiThread(() -> Toast.makeText(this,
-                    "Подготовка gamedata (" + assets.size() + " файлов). Первый запуск может занять несколько минут.",
-                    Toast.LENGTH_LONG).show());
-            }
+            currentPath = "";
+            processed = -1;
+            total = assets.size();
+            lastChange = SystemClock.elapsedRealtime();
             int copied = LooseGameData.sync(new File(appFilesPath).toPath(), gameDataUri + "\n" + prefix,
                 assets, new LooseGameData.Source() {
-                    private long lastMessage = android.os.SystemClock.elapsedRealtime();
-
                     public InputStream open(String id) throws IOException {
+                        scanCancellation.throwIfCanceled();
                         return getContentResolver().openInputStream(
                             DocumentsContract.buildDocumentUriUsingTree(tree, id));
                     }
-                    public void progress(int completed, int total) {
-                        Log.i("OpenXRay", "gamedata: " + completed + "/" + total);
-                        long now = android.os.SystemClock.elapsedRealtime();
-                        if (now - lastMessage >= 15000) {
-                            lastMessage = now;
-                            runOnUiThread(() -> Toast.makeText(OpenXRayActivity.this,
-                                "Подготовка gamedata: " + completed + " / " + total, Toast.LENGTH_SHORT).show());
-                        }
+                    public void checkCancelled() { scanCancellation.throwIfCanceled(); }
+                    public void progress(int completed, int count) {
+                        processed = completed;
+                        lastChange = SystemClock.elapsedRealtime();
                     }
                 });
+            total = -1;
+            lastChange = SystemClock.elapsedRealtime();
             Log.i("OpenXRay", "gamedata ready: files=" + assets.size() + " copied=" + copied);
             return true;
         } catch (IOException | RuntimeException e) {
+            if (scanCancellation.isCanceled()) return false;
             Log.e("OpenXRay", "gamedata import failed", e);
             runOnUiThread(() -> Toast.makeText(this,
                 "Ошибка подготовки gamedata. Проверьте свободное место и сохраните журнал.",
@@ -232,6 +296,9 @@ public final class OpenXRayActivity extends SDLActivity {
 
     /** Returns flat type/size/name triples, or null when the persisted tree cannot be read. */
     public String[] listGameDataDirectory(String relativePath) {
+        if (scanCancellation.isCanceled()) return null;
+        currentPath = relativePath;
+        long before = lastChange = SystemClock.elapsedRealtime();
         Uri directory = resolveGameDataDocument(relativePath);
         if (directory == null) {
             return null;
@@ -249,11 +316,12 @@ public final class OpenXRayActivity extends SDLActivity {
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_LAST_MODIFIED
         };
-        try (Cursor cursor = getContentResolver().query(children, projection, null, null, null)) {
+        try (Cursor cursor = getContentResolver().query(children, projection, null, null, null, scanCancellation)) {
             if (cursor == null) {
                 return null;
             }
             while (cursor.moveToNext()) {
+                scanCancellation.throwIfCanceled();
                 String name = cursor.getString(0);
                 if (name != null && !name.isEmpty()) {
                     boolean directoryEntry = DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(1));
@@ -263,6 +331,8 @@ public final class OpenXRayActivity extends SDLActivity {
                     String path = relativePath.isEmpty() ? name : relativePath + "/" + name;
                     documents.put(path, new LooseGameData.Entry(cursor.getString(3),
                         directoryEntry ? -2 : size, cursor.isNull(4) ? 0 : cursor.getLong(4)));
+                    if (!directoryEntry) ++fileCount;
+                    if ((fileCount & 127) == 0) lastChange = SystemClock.elapsedRealtime();
                     // Flat triples keep the JNI boundary dependency-free and avoid
                     // delimiter escaping for user-controlled display names.
                     names.add(directoryEntry ? "d" : "f");
@@ -271,8 +341,16 @@ public final class OpenXRayActivity extends SDLActivity {
                 }
             }
         } catch (RuntimeException exception) {
+            if (!scanCancellation.isCanceled()) {
+                Log.e("OpenXRay", "Directory query failed: " + relativePath, exception);
+                runOnUiThread(() -> Toast.makeText(this, R.string.startup_access, Toast.LENGTH_LONG).show());
+            }
             return null;
         }
+        ++directories;
+        lastChange = SystemClock.elapsedRealtime();
+        if (lastChange - before >= 1000)
+            Log.w("OpenXRay", "Slow SAF directory " + relativePath + " ms=" + (lastChange - before));
 
         List<String[]> entries = new ArrayList<>();
         for (int index = 0; index < names.size(); index += 3) {

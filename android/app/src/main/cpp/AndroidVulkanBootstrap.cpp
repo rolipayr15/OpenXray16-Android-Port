@@ -1,3 +1,4 @@
+#include "AndroidSafBridge.hpp"
 #include "AndroidVulkanBootstrap.hpp"
 #include "AndroidBootstrapFragSpv.hpp"
 #include "AndroidBootstrapVertSpv.hpp"
@@ -2274,6 +2275,12 @@ private:
             return false;
         }
 
+        if (!reportedFirstFrame)
+        {
+            AndroidNotifyFirstFrame();
+            reportedFirstFrame = true;
+        }
+
         if (!loggedComplexUi && uiBatches.size() > 10)
         {
             loggedComplexUi = true;
@@ -2570,6 +2577,7 @@ private:
     VkSemaphore imageAvailable = VK_NULL_HANDLE;
     std::vector<VkSemaphore> renderFinished;
     VkFence frameFence = VK_NULL_HANDLE;
+    bool reportedFirstFrame{};
     bool frameInFlight{};
     bool initialized = false;
 };

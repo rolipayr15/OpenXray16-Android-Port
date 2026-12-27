@@ -438,6 +438,9 @@ bool AndroidSafWalkTree(std::vector<SafDiscoveredFile>& files)
         if (!AndroidSafListDirectory(current.path.c_str(), entries))
             return false;
 
+        if (current.depth == 0)
+            __android_log_print(ANDROID_LOG_INFO, LogTag, "Selected SAF tree readable (%zu entries)", entries.size());
+
         for (const AndroidSafEntry& entry : entries)
         {
             if (entry.name.empty())
@@ -446,6 +449,10 @@ bool AndroidSafWalkTree(std::vector<SafDiscoveredFile>& files)
             const std::string baseLower = LowerName(entry.name);
             if (entry.directory)
             {
+                // Avoid expensive provider queries for PC binaries and user saves.
+                if (current.depth == 0 && (baseLower == "bin" || baseLower == "uninstall" ||
+                    baseLower == "profiles" || baseLower == "_appdata_"))
+                    continue;
                 if (current.depth >= MaxDepth || ShouldSkipDirectory(baseLower))
                     continue;
                 std::string child = current.path.empty() ? entry.name : current.path + "/" + entry.name;
@@ -1055,16 +1062,6 @@ int main(int argc, char** argv)
         __android_log_print(ANDROID_LOG_INFO, LogTag, "Custom master enabled");
     else
         __android_log_write(ANDROID_LOG_INFO, LogTag, "Custom master disabled; using compatibility backend");
-
-    std::vector<AndroidSafEntry> gameDataRootEntries;
-    if (!AndroidSafListDirectory("", gameDataRootEntries))
-    {
-        __android_log_write(ANDROID_LOG_ERROR, LogTag, "Selected SAF game-data tree is not readable");
-        return 5;
-    }
-    __android_log_print(
-        ANDROID_LOG_INFO, LogTag, "Selected SAF game-data tree is readable (%zu root entries)",
-        gameDataRootEntries.size());
 
     // Recursively discover archives and the game's own fsgame.ltx across the
     // whole selected tree, so licensed SoC/CS/CoP installs, repacks and mods

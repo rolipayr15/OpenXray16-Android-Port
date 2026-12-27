@@ -167,3 +167,18 @@ bool AndroidSafSyncLoose(const char* prefix)
     environment->DeleteLocalRef(activity);
     return success && !failed;
 }
+
+void AndroidNotifyFirstFrame()
+{
+    JNIEnv* environment = nullptr;
+    jobject activity = nullptr;
+    jclass activityClass = nullptr;
+    if (!GetActivity(environment, activity, activityClass))
+        return;
+    jmethodID method = environment->GetMethodID(activityClass, "firstFrameReady", "()V");
+    if (method)
+        environment->CallVoidMethod(activity, method);
+    ClearPendingException(environment, "first frame notification");
+    environment->DeleteLocalRef(activityClass);
+    environment->DeleteLocalRef(activity);
+}

@@ -22,6 +22,7 @@ final class LooseGameData {
 
     interface Source {
         InputStream open(String id) throws IOException;
+        default void checkCancelled() { }
         void progress(int completed, int total);
     }
 
@@ -37,6 +38,7 @@ final class LooseGameData {
             Arrays.equals(Files.readAllBytes(owner), sourceKey.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         Set<Path> wanted = new HashSet<>();
         for (String name : files.keySet()) {
+            source.checkCancelled();
             Path path = root.resolve(name).normalize();
             if (!path.startsWith(root) || path.equals(root) || name.contains("\\") ||
                     !path.equals(root.resolve(name)) || name.startsWith("/") || name.isEmpty())
@@ -47,6 +49,7 @@ final class LooseGameData {
         Files.walkFileTree(root, new SimpleFileVisitor<Path>() {
             @Override public FileVisitResult visitFile(Path file, BasicFileAttributes attrs)
                     throws IOException {
+                source.checkCancelled();
                 if (!attrs.isRegularFile() || (!file.equals(root.resolve("android_smoke.txt")) &&
                         (!reuse || !wanted.contains(file))))
                     Files.delete(file);
@@ -72,7 +75,8 @@ final class LooseGameData {
         for (Map.Entry<String, Entry> item : files.entrySet()) {
             Path path = root.resolve(item.getKey());
             Entry entry = item.getValue();
-            if (completed % 1000 == 0) source.progress(completed, files.size());
+            source.checkCancelled();
+            source.progress(completed, files.size());
             ++completed;
             if (reuse && entry.modified > 0 && entry.size >= 0 && Files.isRegularFile(path) &&
                     Files.size(path) == entry.size &&
@@ -86,7 +90,10 @@ final class LooseGameData {
                      OutputStream out = Files.newOutputStream(temp, StandardOpenOption.CREATE_NEW)) {
                     if (in == null) throw new IOException("Cannot open asset");
                     int n;
-                    while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+                    while ((n = in.read(buffer)) != -1) {
+                        source.checkCancelled();
+                        out.write(buffer, 0, n);
+                    }
                 }
                 if (entry.size >= 0 && Files.size(temp) != entry.size)
                     throw new IOException("Incomplete gamedata file: " + item.getKey());
