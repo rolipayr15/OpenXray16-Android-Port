@@ -1,5 +1,6 @@
 #ifdef __ANDROID__
 void AndroidNotifyFirstFrame();
+bool AndroidGlesExtent(int& width, int& height);
 #endif
 // glHW.cpp: implementation of the OpenGL specialisation of CHW.
 //////////////////////////////////////////////////////////////////////
@@ -17,6 +18,10 @@ CHW HW;
 void CALLBACK OnDebugCallback(GLenum /*source*/, GLenum /*type*/, GLuint id, GLenum severity, GLsizei /*length*/,
     const GLchar* message, const void* /*userParam*/)
 {
+#ifdef __ANDROID__
+    if (severity == GL_DEBUG_SEVERITY_LOW && strstr(message, "Submission has been flushed"))
+        return;
+#endif
     if (severity != GL_DEBUG_SEVERITY_NOTIFICATION)
         Log(message, id);
 }
@@ -264,11 +269,23 @@ void CHW::Present()
 #if 0 // kept for historical reasons
     RImplementation.Target->phase_flip();
 #else
+    int targetWidth = Device.dwWidth, targetHeight = Device.dwHeight;
+#ifdef __ANDROID__
+    if (!AndroidGlesExtent(targetWidth, targetHeight))
+        return;
+    static int previousWidth = 0, previousHeight = 0;
+    if (targetWidth != previousWidth || targetHeight != previousHeight)
+    {
+        Msg("* GLES present: frame %ux%u -> EGL %dx%d", Device.dwWidth, Device.dwHeight, targetWidth, targetHeight);
+        previousWidth = targetWidth;
+        previousHeight = targetHeight;
+    }
+#endif
     glBindFramebuffer(GL_READ_FRAMEBUFFER, pFB);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
     glBlitFramebuffer(
         0, 0, Device.dwWidth, Device.dwHeight,
-        0, 0, Device.dwWidth, Device.dwHeight,
+        0, 0, targetWidth, targetHeight,
         GL_COLOR_BUFFER_BIT, GL_NEAREST);
 #endif
 
@@ -292,6 +309,11 @@ DeviceState CHW::GetDeviceState() const
 
 std::pair<u32, u32> CHW::GetSurfaceSize()
 {
+#ifdef __ANDROID__
+    int width = 0, height = 0;
+    if (AndroidGlesExtent(width, height))
+        return {static_cast<u32>(width), static_cast<u32>(height)};
+#endif
     return
     {
         psDeviceMode.Width,

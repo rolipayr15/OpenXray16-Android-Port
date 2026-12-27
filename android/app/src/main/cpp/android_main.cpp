@@ -1,5 +1,6 @@
 #include "xrCore/Android/AndroidLooseAssets.hpp"
 #include <SDL.h>
+#include <memory>
 #include <AL/alc.h>
 
 #include "Common/Platform.hpp"
@@ -1299,9 +1300,15 @@ static int RunAndroidEngine(int argc, char** argv)
         // Vulkan is the default renderer. "gles" selects the upstream GL
         // renderer (R3-class deferred pipeline, real shaders and materials)
         // running on OpenGL ES 3.2.
-        AndroidVulkanRendererModule rendererModule(appFilesPath);
+        // The Vulkan model pool owns global animation state. Never create it
+        // alongside the GL renderer, which has its own pool and shutdown path.
+        std::unique_ptr<AndroidVulkanRendererModule> rendererModule;
+        if (useGles)
+            commandLine += " -noprefetch";
+        else
+            rendererModule = std::make_unique<AndroidVulkanRendererModule>(appFilesPath);
         const std::array<RendererModule*, 2> renderModules = {
-            useGles ? xray::render::render_gl::GetRendererModule() : &rendererModule, nullptr };
+            useGles ? xray::render::render_gl::GetRendererModule() : rendererModule.get(), nullptr };
 
         __android_log_print(ANDROID_LOG_INFO, LogTag,
             "Starting full xrEngine/xrGame lifecycle with the %s renderer (%s mode)",

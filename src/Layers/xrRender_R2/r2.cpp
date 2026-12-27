@@ -787,7 +787,12 @@ void CRender::add_StaticWallmark(const wm_shader& S, const Fvector& P, float s, 
     add_StaticWallmark(pShader->hShader, P, s, T, V);
 }
 
-void CRender::clear_static_wallmarks() { Wallmarks->clear(); }
+void CRender::clear_static_wallmarks()
+{
+    // Disconnect may precede level_Load when the user closes the loading screen.
+    if (Wallmarks)
+        Wallmarks->clear();
+}
 void CRender::add_SkeletonWallmark(intrusive_ptr<CSkeletonWallmark> wm) { Wallmarks->AddSkeletonWallmark(wm); }
 void CRender::add_SkeletonWallmark(
     const Fmatrix* xf, CKinematics* obj, ref_shader& sh, const Fvector& start, const Fvector& dir, float size)

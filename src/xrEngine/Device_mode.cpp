@@ -2,6 +2,20 @@
 
 #include "xrCore/xr_token.h"
 #include "xr_input.h"
+#ifdef __ANDROID__
+#include <EGL/egl.h>
+
+// Android scales the Surface into a full-screen View. Only EGL reports the
+// framebuffer dimensions reliably after SDL switches to desktop fullscreen.
+bool AndroidGlesExtent(int& width, int& height)
+{
+    const EGLDisplay display = eglGetCurrentDisplay();
+    const EGLSurface surface = eglGetCurrentSurface(EGL_DRAW);
+    return display != EGL_NO_DISPLAY && surface != EGL_NO_SURFACE &&
+        eglQuerySurface(display, surface, EGL_WIDTH, &width) &&
+        eglQuerySurface(display, surface, EGL_HEIGHT, &height) && width > 0 && height > 0;
+}
+#endif
 
 xr_vector<xr_token> vid_monitor_token;
 xr_map<u32, xr_vector<xr_token>> vid_mode_token;
@@ -110,6 +124,25 @@ void CRenderDevice::UpdateWindowProps()
 {
     ZoneScoped;
 
+#ifdef __ANDROID__
+    if (m_sdlWnd && (SDL_GetWindowFlags(m_sdlWnd) & SDL_WINDOW_OPENGL))
+    {
+        UpdateWindowRects();
+        int width = 0, height = 0;
+        if (!AndroidGlesExtent(width, height))
+            SDL_GL_GetDrawableSize(m_sdlWnd, &width, &height);
+        if (width > 0 && height > 0)
+        {
+            dwWidth = psDeviceMode.Width = width;
+            dwHeight = psDeviceMode.Height = height;
+            fWidth_2 = width * .5f;
+            fHeight_2 = height * .5f;
+            ImGui::GetIO().DisplaySize = ImVec2(float(width), float(height));
+            ImGui::GetIO().DisplayFramebufferScale = ImVec2(1.f, 1.f);
+        }
+        return;
+    }
+#endif
     const bool windowed = psDeviceMode.WindowStyle != rsFullscreen;
     SelectResolution(windowed);
 

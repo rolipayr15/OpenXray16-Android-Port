@@ -348,6 +348,7 @@ find_library(ANDROID_LIBRARY android REQUIRED)
 find_library(LOG_LIBRARY log REQUIRED)
 find_library(VULKAN_LIBRARY vulkan REQUIRED)
 # Dear ImGui's OpenGL 3 backend (used by the GL renderer) calls GLES directly.
+find_library(EGL_LIBRARY EGL REQUIRED)
 find_library(GLESV3_LIBRARY GLESv3 REQUIRED)
 
 target_link_libraries(main PRIVATE
@@ -372,5 +373,6 @@ target_link_libraries(main PRIVATE
     ${ANDROID_LIBRARY}
     ${LOG_LIBRARY}
     ${VULKAN_LIBRARY}
+    ${EGL_LIBRARY}
     ${GLESV3_LIBRARY}
 )
