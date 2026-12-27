@@ -1,5 +1,5 @@
 #include "common.h"
-#include "iostructs\v_TL.h"
+#include "iostructs\v_tl.h"
 
 uniform float4		screen_res;		// Screen resolution (x-Width,y-Height, zw - 1/resolution)
 
