@@ -21,10 +21,25 @@ public final class LooseGameDataTest implements LooseGameData.Source {
         files.put(path, new LooseGameData.Entry(path, bytes.length, modified));
     }
 
-    public InputStream open(String id) { return new ByteArrayInputStream(source.get(id)); }
-    public void progress(int completed, int total) { }
+    private boolean cancelOnRead, cancelled;
+    private int progress;
+
+    public InputStream open(String id) {
+        cancelled = cancelOnRead;
+        return new ByteArrayInputStream(source.get(id));
+    }
+
+    public void checkCancelled() {
+        if (cancelled) throw new java.util.concurrent.CancellationException();
+    }
+
+    public void progress(int completed, int total) {
+        assert total == files.size();
+        assert completed == progress++;
+    }
 
     private int sync(String key) throws IOException {
+        progress = 0;
         return LooseGameData.sync(profile, key, files, this);
     }
 
@@ -46,9 +61,19 @@ public final class LooseGameDataTest implements LooseGameData.Source {
         put("sounds/music/track.ogg", "audio", 1700000000000L);
         assert sync("cop") == 5;
         assert sync("cop") == 0;
+        assert progress == files.size();
         Path save = Files.createDirectories(mirror.resolveSibling("_appdata_/savedgames")).resolve("test.sav");
         Files.writeString(save, "save");
         put(system, "new", 1700000001000L);
+        cancelOnRead = true;
+        try {
+            sync("cop");
+            throw new AssertionError("Cancellation ignored");
+        } catch (java.util.concurrent.CancellationException expected) {
+            assert !Files.exists(profile.resolve("loose-part"));
+            assert Files.readString(mirror.resolve(system)).equals("old");
+        }
+        cancelOnRead = cancelled = false;
         source.put(system, new byte[1]);
         expectFailure();
         assert Files.readString(mirror.resolve(system)).equals("old");
