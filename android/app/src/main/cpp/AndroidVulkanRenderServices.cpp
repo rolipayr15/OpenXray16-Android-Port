@@ -175,7 +175,7 @@ bool LoadUiTexture(AndroidVulkanRenderDevice& device, const char* requestedName,
         return false;
     }
 
-    const gli::texture2d decoded = gli::convert(
+    gli::texture2d decoded = gli::convert(
         gli::texture2d(source), gli::FORMAT_RGBA8_UNORM_PACK8);
     if (decoded.empty())
         return false;
@@ -188,7 +188,7 @@ bool LoadUiTexture(AndroidVulkanRenderDevice& device, const char* requestedName,
     const std::size_t byteCount = static_cast<std::size_t>(width) * height * 4;
     if (strstr(requestedName, "font"))
     {
-        const std::uint8_t* pixels = decoded.data<std::uint8_t>(0, 0, 0);
+        std::uint8_t* pixels = decoded.data<std::uint8_t>(0, 0, 0);
         std::uint8_t minimum[4] = {255, 255, 255, 255};
         std::uint8_t maximum[4] = {0, 0, 0, 0};
         std::uint64_t sum[4] = {};
@@ -213,6 +213,14 @@ bool LoadUiTexture(AndroidVulkanRenderDevice& device, const char* requestedName,
             static_cast<double>(sum[0]) / pixelCount, static_cast<double>(sum[1]) / pixelCount,
             static_cast<double>(sum[2]) / pixelCount, static_cast<double>(sum[3]) / pixelCount,
             static_cast<unsigned long long>(differentRedAlpha), pixelCount);
+        // CoP single-channel atlases expand to (coverage,0,0,255).
+        // Keep native alpha masks (including ShoC DXT5) unchanged.
+        if (minimum[3] == 255 && maximum[1] == 0 && maximum[2] == 0 && minimum[0] < maximum[0])
+        {
+            for (std::size_t index = 0; index < pixelCount; ++index)
+                pixels[index * 4 + 3] = pixels[index * 4];
+            __android_log_print(ANDROID_LOG_INFO, LogTag, "Font red mask copied to alpha: %s", requestedName);
+        }
     }
     texture = device.CreateUiTexture(requestedName, width, height,
         decoded.data<std::uint8_t>(0, 0, 0), byteCount);

@@ -22,6 +22,7 @@
 #include "Common/d3d9compat.hpp"
 
 #include <SDL.h>
+#include <SDL_syswm.h>
 #include <SDL_vulkan.h>
 #include <android/log.h>
 
@@ -1784,6 +1785,16 @@ DeviceState AndroidVulkanRenderDevice::GetDeviceState()
     // A surface destroyed during Android pause invalidates the swapchain. A
     // failed frame on an otherwise initialized renderer is recoverable through
     // CRenderDevice::Reset once SDL has supplied the replacement surface.
+    if (initialized)
+    {
+        SDL_SysWMinfo info{};
+        SDL_VERSION(&info.version);
+        if (!window || !SDL_GetWindowWMInfo(window, &info) || !info.info.android.window)
+        {
+            failed = true;
+            return DeviceState::Lost;
+        }
+    }
     if (failed)
         return initialized ? DeviceState::NeedReset : DeviceState::Lost;
     return DeviceState::Normal;

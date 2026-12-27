@@ -6,6 +6,7 @@
 #include "AndroidWorldVertSpv.hpp"
 
 #include <SDL.h>
+#include <SDL_syswm.h>
 #include <vulkan/vulkan.h>
 #include <SDL_vulkan.h>
 
@@ -862,6 +863,14 @@ private:
 
     bool CreateSurface()
     {
+        // Android can destroy the native window during GPU resource teardown.
+        SDL_SysWMinfo info{};
+        SDL_VERSION(&info.version);
+        if (!SDL_GetWindowWMInfo(window, &info) || !info.info.android.window)
+        {
+            __android_log_write(ANDROID_LOG_WARN, LogTag, "No Android window for Vulkan surface");
+            return false;
+        }
         if (SDL_Vulkan_CreateSurface(window, instance, &surface) != SDL_TRUE)
         {
             __android_log_print(ANDROID_LOG_ERROR, LogTag,
