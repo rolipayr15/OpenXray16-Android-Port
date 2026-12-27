@@ -79,13 +79,29 @@ Chernobyl uses `config` instead of `configs`.
 
 The first launch copies loose files to the profile's private storage. Allow
 space for a second copy of the loose assets plus working space for saves and
-updates. Leave the app open during preparation. The launcher retains read-only
+updates. The launcher retains read-only
 access to the source. It never writes the PC installation or imports PC saves.
 When no archives are present the host generates Android paths instead of
 using the PC's absolute paths. Mods requiring custom aliases or native Windows
 libraries may still fail.
 
-Each launch enumerates the source again. Files with matching sizes and positive
+### Background preparation and cache refresh
+
+The first launch for a profile and source URI starts a foreground data-sync
+service. Android 13+ asks for notification permission. You can leave the
+preparation screen and return by tapping the progress notification or launching
+the same profile again. If notifications are disabled, use the launcher.
+The game starts only when the preparation screen is in the foreground.
+Force-stopping the app, restarting the device or reaching Android's service
+time limit can interrupt the job. Launch again to retry.
+
+**Запустить** reuses the completed index without walking the source tree.
+Archives are reopened from the selected directory, so retain access to it.
+After modifying files in place, use **Обновить кэш и запустить**. Selecting
+a different source triggers preparation automatically. A pre-index installation
+needs one initial scan even when a loose mirror already exists.
+
+During refresh, files with matching sizes and positive
 modification times are reused within the same source. Providers without this
 metadata require recopying. If a mod preserves both size and timestamp, update
 the changed file's timestamp to trigger a refresh. Case-only duplicates are
@@ -119,11 +135,11 @@ The native graph includes `xrCore`, Lua/LuaJIT compatibility code, scripting, ph
 OpenAL Soft/OpenSL ES, Vorbis, Theora, image codecs, `xrEngine`, `xrGame` and the Android
 Vulkan bridge.
 
-At startup the host:
+The preparation service detects the title, synchronizes loose resources and
+publishes the profile index only after successful import. The SDL host then
 
-1. recursively walks the selected SAF tree for archives, loose `gamedata` folders and
-   the game's own `fsgame.ltx`;
-2. detects the game (SoC / Clear Sky / Call of Pripyat) and mirrors every archive into
+1. reads the profile index with the resolved configuration and archive paths;
+2. mirrors every archive into
    app-private storage through descriptor-backed symlinks, preserving the layout;
 3. emits (or reuses, with only writable paths redirected) an `fsgame.ltx` and mounts
    the real engine VFS/configuration graph;
