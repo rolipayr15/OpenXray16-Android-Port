@@ -21,6 +21,9 @@
 #include "Common/LevelStructure.hpp"
 #include "Common/d3d9compat.hpp"
 
+#include <gli/convert.hpp>
+#include <gli/load.hpp>
+#include <gli/texture2d.hpp>
 #include <SDL.h>
 #include <SDL_syswm.h>
 #include <SDL_vulkan.h>
@@ -1331,6 +1334,9 @@ void AndroidVulkanRenderDevice::level_Unload()
     if (levelMesh != 0)
         renderer.DestroyWorldMesh(levelMesh);
     levelMesh = 0;
+    if (skyMesh)
+        renderer.DestroyWorldMesh(skyMesh);
+    skyMesh = 0;
     levelDraws.clear();
     ClearLevelDetails();
     ClearDynamicMeshes();
@@ -1558,6 +1564,110 @@ void AndroidVulkanRenderDevice::Calculate()
     if (g_pGameLevel && g_pGameLevel->pHUD)
         g_pGameLevel->pHUD->Render_Last(PrimaryContext);
 }
+// Pack the six DDS faces into a 3x2 atlas for the existing sampler2D pipeline.
+AndroidVulkanUiTexture AndroidVulkanRenderDevice::LoadSkyFaceSet(const char* name, unsigned slot)
+{
+    if (!name || !*name)
+        return 0;
+    auto& cache = skyLayers[slot];
+    if (cache.name == name)
+        return cache.ready ? cache.texture : 0;
+    cache.name = name;
+    cache.ready = false;
+    string_path path{};
+    if (!FS.exist(path, "$game_textures$", name, ".dds"))
+    {
+        __android_log_print(ANDROID_LOG_WARN, LogTag, "Sky DDS missing: %s", name);
+        return 0;
+    }
+    IReader* reader = FS.r_open(path);
+    if (!reader)
+        return 0;
+    const auto source = gli::load(static_cast<const char*>(reader->pointer()), reader->length());
+    FS.r_close(reader);
+    if (source.empty() || source.faces() != 6 || source.extent().x != source.extent().y ||
+        (gli::is_compressed(source.format()) && !gli::has_decoder(source.format())))
+    {
+        __android_log_print(ANDROID_LOG_WARN, LogTag, "Unsupported sky DDS: %s", name);
+        return 0;
+    }
+    unsigned level = 0;
+    while (source.extent(level).x > 1024 && level + 1 < source.levels())
+        ++level;
+    const unsigned size = source.extent(level).x;
+    if (!size || size > 2048)
+        return 0;
+    std::vector<std::uint8_t> atlas(size * size * 24);
+    for (unsigned face = 0; face < 6; ++face)
+    {
+        const gli::texture2d view(source, source.format(), 0, 0, face, face, level, level);
+        const auto pixels = gli::convert(view, gli::FORMAT_RGBA8_UNORM_PACK8);
+        if (pixels.empty())
+            return 0;
+        for (unsigned row = 0; row < size; ++row)
+            std::memcpy(atlas.data() + ((face / 3 * size + row) * 3 + face % 3) * size * 4,
+                pixels.data<std::uint8_t>() + row * size * 4, size * 4);
+    }
+    if (cache.texture && cache.size == size)
+        cache.ready = UpdateUiTexture(cache.texture, atlas.data(), atlas.size());
+    else
+    {
+        cache.texture = CreateUiTexture(name, size * 3, size * 2, atlas.data(), atlas.size());
+        cache.size = size;
+        cache.ready = cache.texture != 0;
+    }
+    __android_log_print(ANDROID_LOG_INFO, LogTag, "Sky DDS %s size=%u ready=%d", name, size, cache.ready);
+    return cache.ready ? cache.texture : 0;
+}
+
+void AndroidVulkanRenderDevice::SubmitSky()
+{
+    if (!g_pGamePersistent)
+        return;
+    auto& env = g_pGamePersistent->Environment();
+    if (!env.Current[0] || !env.Current[1])
+        return;
+    const char* first = env.Current[0]->sky_texture_name.c_str();
+    const char* second = env.Current[1]->sky_texture_name.c_str();
+    if (!first || !second)
+        return;
+    if (skyLayers[1].name == first)
+        std::swap(skyLayers[0], skyLayers[1]);
+    const auto a = LoadSkyFaceSet(first, 0);
+    const auto b = std::strcmp(first, second) == 0 ? a : LoadSkyFaceSet(second, 1);
+    if (!a && !b)
+        return;
+    if (!skyMesh)
+    {
+        AndroidVulkanWorldVertex vertices[24]{};
+        std::uint16_t indices[36]{};
+        for (unsigned face = 0; face < 6; ++face)
+        {
+            for (unsigned corner = 0; corner < 4; ++corner)
+            {
+                const float u = float(corner & 1), v = float(corner >> 1);
+                const float x = 2*u-1, y = 2*v-1;
+                const float directions[6][3] = {
+                    {1,-y,-x}, {-1,-y,x}, {x,1,y}, {x,-1,-y}, {x,-y,1}, {-x,-y,-1}};
+                const auto& d = directions[face];
+                vertices[face*4+corner] = {d[0],d[1],d[2], 1,1,1, u,v, float(face%3),float(face/3)};
+            }
+            const unsigned order[] = {0,1,2,2,1,3};
+            for (unsigned j = 0; j < 6; ++j)
+                indices[face*6+j] = static_cast<std::uint16_t>(face*4+order[j]);
+        }
+        skyMesh = renderer.CreateWorldMesh(vertices, 24, indices, 36);
+    }
+    Fmatrix model, projection;
+    model.rotateY(env.CurrentEnv.sky_rotation);
+    model.translate_over(Device.vCameraPosition);
+    projection.mul(Device.mFullTransform, model);
+    const auto& tint = env.CurrentEnv.sky_color;
+    const float color[9] = {tint.x,0,0, 0,tint.y,0, 0,0,tint.z};
+    renderer.SubmitWorldMesh(skyMesh, 0, 36, 0, &projection._11, color,
+        a ? a : b, b ? b : a, 0, 0, env.CurrentEnv.weight, 128u | 16u);
+}
+
 void AndroidVulkanRenderDevice::Render()
 {
     CFrustum view;
@@ -1565,6 +1675,7 @@ void AndroidVulkanRenderDevice::Render()
     std::size_t visibleLevelDraws = 0;
     if (levelMesh != 0)
     {
+        SubmitSky();
         for (const auto& draw : levelDraws)
         {
             const float visibilityRadius = ConservativeVisibilityRadius(draw.boundsRadius);
@@ -1667,6 +1778,7 @@ void AndroidVulkanRenderDevice::Destroy()
         return;
 
     level_Unload();
+    skyLayers = {};
     renderer.Shutdown();
     initialized = false;
     window = nullptr;

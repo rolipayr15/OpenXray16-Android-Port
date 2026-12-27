@@ -21,7 +21,7 @@ class ENGINE_API CTheoraStream
 
     ogg_int64_t d_frame;
     u32 tm_total;
-    u32 key_rate; // theora have const key rate
+    xr_vector<ogg_int64_t> keyFrames;
     float fpms;
 
 protected:

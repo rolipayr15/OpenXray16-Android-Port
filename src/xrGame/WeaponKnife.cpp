@@ -66,7 +66,7 @@ void CWeaponKnife::Load(LPCSTR section)
     m_sounds.LoadSound(section, "snd_shoot", "sndShot", false, SOUND_TYPE_WEAPON_SHOOTING);
 
     int successCount = 0;
-    string1024 missingFields;
+    string1024 missingFields{};
 
     // array of <name, fallbackName, type, variable>
     constexpr u32 elementsCount = 10;
@@ -79,7 +79,7 @@ void CWeaponKnife::Load(LPCSTR section)
         { "splash2_dist", "spash2_dist", FieldTypes::t_float, &m_Hit2Distance }, // GSC was too lazy to fix the typos!!!
 
         { "splash1_radius", "spash1_radius", FieldTypes::t_float, &m_Hit1SplashRadius },
-        { "splash2_radius", "spash2_radius", FieldTypes::t_float, &m_Hit1SplashRadius },
+        { "splash2_radius", "spash2_radius", FieldTypes::t_float, &m_Hit2SplashRadius },
 
         { "splash1_hits_count", nullptr, FieldTypes::t_u32, &m_Splash1HitsCount },
         { "splash1_pervictim_hcount", nullptr, FieldTypes::t_u32, &m_Splash1PerVictimsHCount },
@@ -142,11 +142,10 @@ void CWeaponKnife::Load(LPCSTR section)
         std::apply(processField, field);
     }
 
-    R_ASSERT4(successCount == elementsCount || successCount == 0,
-        "You need to provide all knife splash parameters or remove them all.",
-        "Missing fields are:", missingFields);
-
-    oldStrikeMethod = successCount == 0;
+    // Legacy configurations may supply directions/distances but no splash limits.
+    oldStrikeMethod = successCount != elementsCount;
+    if (oldStrikeMethod && successCount)
+        Msg("! Knife [%s] using legacy strike, missing: %s", section, missingFields);
 
     knife_material_idx = GMLib.GetMaterialIdx(KNIFE_MATERIAL_NAME);
 

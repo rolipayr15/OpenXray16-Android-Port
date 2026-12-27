@@ -8,7 +8,6 @@ CTheoraStream::CTheoraStream()
     fpms = 0.f;
     d_frame = -1;
     tm_total = 0;
-    key_rate = 0;
     // start up Ogg stream synchronization layer
     ogg_sync_init(&o_sync_state);
     // init supporting Theora structures needed in header parsing
@@ -144,19 +143,17 @@ bool CTheoraStream::ParseHeaders()
     fpms = ((float)t_info.fps_numerator / (float)t_info.fps_denominator) / 1000.f;
 
     //. XXX hack (maybe slow)
-    // calculate frame count & total length in ms & key rate
+    // calculate frame count & total length in ms and index actual keyframes
     ogg_int64_t frame_count = 0;
-    ogg_int64_t p_key = 0, c_key = 0;
+    keyFrames.clear();
     while (true)
     {
         while (ogg_stream_packetout(&o_stream_state, &o_packet) > 0)
         {
-            if ((0 == key_rate) && theora_packet_iskeyframe(&o_packet))
-            {
-                p_key = c_key;
-                c_key = frame_count;
-                key_rate = (u32)(c_key - p_key);
-            }
+            if (theora_packet_isheader(&o_packet))
+                continue;
+            if (theora_packet_iskeyframe(&o_packet) == 1)
+                keyFrames.push_back(frame_count);
             frame_count++;
         }
         // check eof
@@ -183,55 +180,34 @@ bool CTheoraStream::Decode(u32 in_tm_play)
     VERIFY(in_tm_play < tm_total);
     ogg_int64_t t_frame;
     t_frame = iFloor(in_tm_play * fpms);
-    ogg_int64_t k_frame = t_frame - t_frame % key_rate;
-
     if (d_frame < t_frame)
     {
-        bool result = false;
-        ogg_packet o_packet;
+        const auto nextKey = std::upper_bound(keyFrames.begin(), keyFrames.end(), t_frame);
+        const ogg_int64_t start = nextKey == keyFrames.begin() ? 0 : *(nextKey - 1);
+        ogg_packet packet{};
         while (d_frame < t_frame)
         {
-            while (false == result)
+            const int status = ogg_stream_packetout(&o_stream_state, &packet);
+            if (status < 0)
+                continue;
+            if (!status)
             {
-                // theora is one in, one out...
-                if (ogg_stream_packetout(&o_stream_state, &o_packet) > 0 && !theora_packet_isheader(&o_packet))
-                {
-                    d_frame++;
-                    //. hack preroll
-                    if (d_frame < k_frame)
-                    {
-                        //. dbg_log ((stderr,"%04d: preroll\n",d_frame));
-                        VERIFY((0 != d_frame % key_rate) ||
-                            (0 == d_frame % key_rate) && theora_packet_iskeyframe(&o_packet));
-                        continue;
-                    }
-                    [[maybe_unused]] bool is_key = theora_packet_iskeyframe(&o_packet);
-                    VERIFY((d_frame != k_frame) || ((d_frame == k_frame) && is_key));
-                    // real decode
-                    //. dbg_log ((stderr,"%04d: decode\n",d_frame));
-                    [[maybe_unused]] int res = theora_decode_packetin(&t_state, &o_packet);
-                    VERIFY(res != OC_BADPACKET);
-                    //. dbg_log ((stderr,"%04d: granule frame\n",theora_granule_frame(&t_state,t_state.granulepos)));
-                    if (d_frame >= t_frame)
-                        result = true;
-                }
-                else
-                    break;
-            }
-            // check eof
-            VERIFY(!(false == result && source->eof()));
-            if (false == result)
-            {
-                // no data yet for somebody. Grab another page
-                if (ReadData())
-                {
-                    while (ogg_sync_pageout(&o_sync_state, &o_page) > 0)
+                if (!ReadData())
+                    return false;
+                int page;
+                while ((page = ogg_sync_pageout(&o_sync_state, &o_page)) != 0)
+                    if (page > 0)
                         ogg_stream_pagein(&o_stream_state, &o_page);
-                }
+                continue;
             }
+            if (theora_packet_isheader(&packet))
+                continue;
+            if (++d_frame < start)
+                continue;
+            if (theora_decode_packetin(&t_state, &packet) < 0)
+                return false;
         }
         // all right - get yuv buffer
-        VERIFY(true == result);
         VERIFY(d_frame == t_frame);
         theora_decode_YUVout(&t_state, &t_yuv_buffer);
         //. dbg_log ((stderr,"%04d: yuv out\n",d_frame));

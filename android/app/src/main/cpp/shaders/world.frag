@@ -27,8 +27,21 @@ vec4 decodeColumn(uvec2 packedValue)
     return vec4(unpackHalf2x16(packedValue.x), unpackHalf2x16(packedValue.y));
 }
 
+vec3 sampleSky(sampler2D atlas)
+{
+    vec2 faceSize = vec2(textureSize(atlas, 0)) / vec2(3.0, 2.0);
+    vec2 uv = clamp(vertexTexcoord, 0.5 / faceSize, 1.0 - 0.5 / faceSize);
+    return texture(atlas, (vertexLightmapTexcoord + uv) / vec2(3.0, 2.0)).rgb;
+}
+
 void main()
 {
+    if ((constants.materialFlags & 128u) != 0u)
+    {
+        vec3 sky = mix(sampleSky(baseTexture), sampleSky(lightmapTexture), clamp(constants.detailScale, 0.0, 1.0));
+        outputColor = vec4(sky * vertexNormal, 1.0);
+        return;
+    }
     vec4 ambientAndSunDirectionX = decodeColumn(constants.lighting[0]);
     vec4 hemiAndSunDirectionY = decodeColumn(constants.lighting[1]);
     vec4 sunColorAndDirectionZ = decodeColumn(constants.lighting[2]);

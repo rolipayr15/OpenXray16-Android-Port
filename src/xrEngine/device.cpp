@@ -223,6 +223,33 @@ static void UpdateViewports()
     }
 }
 
+#ifdef XR_PLATFORM_ANDROID
+#include <atomic>
+#include <android/log.h>
+namespace
+{
+SDL_TimerID frameWatchTimer{};
+std::atomic<u64> frameWatchState{};
+void MarkAndroidPhase(u32 phase)
+{
+    frameWatchState.store((u64(SDL_GetTicks()) << 8) | phase, std::memory_order_relaxed);
+}
+Uint32 SDLCALL CheckAndroidFrame(Uint32 interval, void*)
+{
+    static const char* const phases[] = {"idle", "events/loading", "simulation", "camera/tasks",
+        "render", "present", "worker wait", "frame pacing"};
+    const u64 state = frameWatchState.load(std::memory_order_relaxed);
+    const u32 phase = state & 255;
+    const u32 elapsed = SDL_GetTicks() - u32(state >> 8);
+    if (phase && elapsed >= 2000)
+        __android_log_print(ANDROID_LOG_WARN, "OpenXRay", "Long frame: %s %u ms", phases[phase], elapsed);
+    return interval;
+}
+}
+#else
+static inline void MarkAndroidPhase(u32) {}
+#endif
+
 void CRenderDevice::DoRender()
 {
     if (GEnv.isDedicatedServer)
@@ -247,6 +274,7 @@ void CRenderDevice::DoRender()
         m_imgui_render->Render(ImGui::GetDrawData());
         UpdateViewports();
 
+        MarkAndroidPhase(5);
         RenderEnd(); // Present goes here
     }
     else
@@ -262,13 +290,16 @@ void CRenderDevice::ProcessFrame()
 {
     ZoneScoped;
 
+    MarkAndroidPhase(1);
     if (!BeforeFrame())
         return;
 
     const u64 frameStartTime = TimerGlobal.GetElapsed_ms();
 
+    MarkAndroidPhase(2);
     FrameMove();
 
+    MarkAndroidPhase(3);
     OnCameraUpdated();
 
     const auto& processSeqParallel = TaskScheduler->AddTask([this]
@@ -280,10 +311,13 @@ void CRenderDevice::ProcessFrame()
         seqFrameMT.Process();
     });
 
+    MarkAndroidPhase(4);
     DoRender();
 
+    MarkAndroidPhase(6);
     TaskScheduler->Wait(processSeqParallel);
 
+    MarkAndroidPhase(7);
     const u64 frameEndTime = TimerGlobal.GetElapsed_ms();
     const u64 frameTime = frameEndTime - frameStartTime;
 
@@ -402,6 +436,10 @@ void CRenderDevice::Run()
 
     g_bLoaded = false;
     Log("Starting engine...");
+#ifdef XR_PLATFORM_ANDROID
+    if (!frameWatchTimer)
+        frameWatchTimer = SDL_AddTimer(2000, CheckAndroidFrame, nullptr);
+#endif
 
     // Startup timers and calculate timer delta
     dwTimeGlobal = 0;
@@ -424,6 +462,11 @@ void CRenderDevice::Run()
 void CRenderDevice::Shutdown()
 {
     ZoneScoped;
+#ifdef XR_PLATFORM_ANDROID
+    SDL_RemoveTimer(frameWatchTimer);
+    frameWatchTimer = 0;
+    frameWatchState.store(0);
+#endif
     seqAppEnd.Process();
 }
 

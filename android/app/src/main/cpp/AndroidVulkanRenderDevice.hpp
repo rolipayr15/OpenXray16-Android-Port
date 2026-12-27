@@ -207,6 +207,17 @@ private:
     std::uint64_t previousPresent{};
     float frameTimes[120]{};
     unsigned frameSamples{};
+    struct SkyLayer
+    {
+        std::string name;
+        AndroidVulkanUiTexture texture{};
+        unsigned size{};
+        bool ready{};
+    };
+    std::array<SkyLayer, 2> skyLayers{};
+    AndroidVulkanWorldMesh skyMesh{};
+    AndroidVulkanUiTexture LoadSkyFaceSet(const char* name, unsigned slot);
+    void SubmitSky();
     AndroidVulkanWorldMesh levelMesh{};
     std::vector<LevelDraw> levelDraws;
     std::unordered_map<IRenderVisual*, DynamicMesh> dynamicMeshes;

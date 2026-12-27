@@ -33,6 +33,8 @@ void main()
     // Horizontal input and UI stay in physical screen coordinates; keeping X
     // unchanged also avoids mirroring the world, minimap and HUD weapon.
     gl_Position.y = -gl_Position.y;
+    if ((constants.materialFlags & 128u) != 0u)
+        gl_Position.z = gl_Position.w;
     mat3 rotation = mat3(decodeColumn(constants.rotation[0]).xyz,
         decodeColumn(constants.rotation[1]).xyz, decodeColumn(constants.rotation[2]).xyz);
     vertexNormal = rotation * normal;
