@@ -68,6 +68,24 @@ For logs:
 adb logcat -s OpenXRay
 ```
 
+## Collecting a device report
+
+After leaving the game or relaunching the launcher after a crash, select
+**Сохранить логи последней игры (.zip)** before starting another game. The next
+game replaces the previous session. No upload is performed. Inspect the ZIP
+before sharing it, since logs and system traces may include private data.
+
+- `session.txt` records the build, device, render settings and, when available
+  on API 30+, the process exit reason. `exit.trace` is optional and may be binary.
+- `start.log`, `previous.log` and `latest.log` hold the first and most recent
+  segments of the process log, up to about 6 MiB in total. Android may restrict
+  logcat access or drop the last messages during a crash.
+- `Present` records summarize 120 CPU-side intervals between successful Vulkan
+  presents. They include simulation and stalls and do not measure display scanout.
+- Match the build SHA with the Actions ARM64 symbols artifact, retained for
+  seven days. Use the NDK llvm-addr2line with module-relative PCs and the
+  matching libmain.so.debug. Verify the ELF build ID first.
+
 ## Runtime architecture
 
 The APK contains the SDL activity, launcher, SAF bridge and one native engine library.
@@ -96,8 +114,8 @@ Intro movies and the animated main-menu background use original game resources a
 - The renderer is a bespoke forward Vulkan pass: no dynamic shadows, particles,
   sky/clouds, rain, lens flares, wallmarks or post-processing are rendered yet
   (their render services are still no-ops).
-- Dynamic-model normals are not yet rotated to world space, so sun/hemisphere
-  lighting on rotated characters/trees is approximate.
+- World normals use the model rotation. Non-uniform scale still needs an
+  inverse-transpose normal transform. Distance fog uses the active weather.
 - Loose (unarchived) `gamedata` files are not mounted through SAF descriptors yet;
   only archives are mirrored. Loose overlays are the next discovery milestone.
 - Encrypted/corrupted `*.db.ntp` archives (ransomware damage) are skipped, not

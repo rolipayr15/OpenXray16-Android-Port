@@ -16,7 +16,8 @@ layout(push_constant) uniform WorldConstants
     mat4 worldViewProjection;
     uint materialFlags;
     float detailScale;
-    uvec2 padding;
+    float fogNear;
+    float fogFar;
     uvec2 lighting[3];
     uvec2 rotation[3];
 } constants;
@@ -67,5 +68,16 @@ void main()
         float footprint = max(length(dFdx(vertexDetailTexcoord)), length(dFdy(vertexDetailTexcoord)));
         float detailWeight = 1.0 - smoothstep(0.08, 0.35, footprint);
         outputColor.rgb *= mix(vec3(1.0), detail, detailWeight);
+    }
+
+    // For X-Ray perspective projections clip.w is forward view distance.
+    // The HUD weapon uses its own projection and is drawn after the world.
+    if ((constants.materialFlags & 4u) == 0u && constants.fogFar > constants.fogNear)
+    {
+        vec3 fogColor = vec3(unpackHalf2x16(constants.rotation[0].y).y,
+            unpackHalf2x16(constants.rotation[1].y).y, unpackHalf2x16(constants.rotation[2].y).y);
+        float fog = clamp((1.0 / gl_FragCoord.w - constants.fogNear) /
+            (constants.fogFar - constants.fogNear), 0.0, 1.0);
+        outputColor.rgb = mix(outputColor.rgb, fogColor, fog);
     }
 }

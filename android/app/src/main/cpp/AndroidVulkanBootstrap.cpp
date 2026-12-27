@@ -90,7 +90,8 @@ struct WorldPushConstants
     float worldViewProjection[16];
     std::uint32_t materialFlags{};
     float detailScale{1.f};
-    std::uint32_t padding[2]{};
+    float fogNear{};
+    float fogFar{};
     // Six uvec2 pairs decoded by unpackHalf2x16. No shaderFloat16 required.
     _Float16 ambientAndSunDirectionX[4]{};
     _Float16 hemiAndSunDirectionY[4]{};
@@ -687,6 +688,13 @@ public:
         worldClearColor[0] = std::clamp(red, 0.f, 1.f);
         worldClearColor[1] = std::clamp(green, 0.f, 1.f);
         worldClearColor[2] = std::clamp(blue, 0.f, 1.f);
+    }
+
+    void SetWorldFog(const float* color, float nearPlane, float farPlane)
+    {
+        std::copy_n(color, 3, worldFogColor);
+        worldFogNear = nearPlane;
+        worldFogFar = farPlane;
     }
 
     void SetWorldLighting(const float* ambient, const float* hemi,
@@ -2132,6 +2140,12 @@ private:
                     constants.normalMatrixCol2[0] = draw.worldRotation[6];
                     constants.normalMatrixCol2[1] = draw.worldRotation[7];
                     constants.normalMatrixCol2[2] = draw.worldRotation[8];
+                    constants.fogNear = worldFogNear;
+                    constants.fogFar = worldFogFar;
+                    // The unused fourth components carry weather RGB.
+                    constants.normalMatrixCol0[3] = worldFogColor[0];
+                    constants.normalMatrixCol1[3] = worldFogColor[1];
+                    constants.normalMatrixCol2[3] = worldFogColor[2];
                     if (!hasBoundConstants ||
                         std::memcmp(&boundConstants, &constants, sizeof(constants)) != 0)
                     {
@@ -2535,6 +2549,9 @@ private:
     std::vector<WorldGpuMesh> worldMeshes;
     std::vector<WorldDraw> worldDraws;
     float worldClearColor[3]{0.015f, 0.02f, 0.018f};
+    float worldFogColor[3]{};
+    float worldFogNear{};
+    float worldFogFar{};
     float worldAmbient[3]{0.08f, 0.08f, 0.08f};
     float worldHemi[3]{0.25f, 0.25f, 0.25f};
     float worldSunColor[3]{0.35f, 0.35f, 0.35f};
@@ -2628,6 +2645,11 @@ void AndroidVulkanRenderer::BeginWorldFrame()
 void AndroidVulkanRenderer::SetWorldClearColor(float red, float green, float blue)
 {
     implementation->renderer.SetWorldClearColor(red, green, blue);
+}
+
+void AndroidVulkanRenderer::SetWorldFog(const float* color, float nearPlane, float farPlane)
+{
+    implementation->renderer.SetWorldFog(color, nearPlane, farPlane);
 }
 
 void AndroidVulkanRenderer::SetWorldLighting(const float* ambient, const float* hemi,

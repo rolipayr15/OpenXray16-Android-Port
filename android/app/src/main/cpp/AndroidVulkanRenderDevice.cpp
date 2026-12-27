@@ -1630,7 +1630,8 @@ void AndroidVulkanRenderDevice::BeforeWorldRender()
         return;
     const Fvector3& sky = g_pGamePersistent->Environment().CurrentEnv.sky_color;
     renderer.SetWorldClearColor(sky.x, sky.y, sky.z);
-    const CEnvDescriptor& environment = g_pGamePersistent->Environment().CurrentEnv;
+    const auto& environment = g_pGamePersistent->Environment().CurrentEnv;
+    renderer.SetWorldFog(&environment.fog_color.x, environment.fog_near, environment.fog_far);
     renderer.SetWorldLighting(&environment.ambient.x, &environment.hemi_color.x,
         &environment.sun_color.x, &environment.sun_dir.x);
 }

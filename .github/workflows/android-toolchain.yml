@@ -9,9 +9,9 @@ on:
       - "Externals/SDL2"
       - "misc/android/**"
       - "cmake/**"
-      - "src/Common/Platform*"
-      - "src/utils/xrMiscMath/**"
-      - "src/xrCore/**"
+      - "src/**"
+      - "Externals/LuaJIT-proj/**"
+      - "soc-master-server/**"
   pull_request:
     paths:
       - ".github/workflows/android-toolchain.yml"
@@ -20,9 +20,9 @@ on:
       - "Externals/SDL2"
       - "misc/android/**"
       - "cmake/**"
-      - "src/Common/Platform*"
-      - "src/utils/xrMiscMath/**"
-      - "src/xrCore/**"
+      - "src/**"
+      - "Externals/LuaJIT-proj/**"
+      - "soc-master-server/**"
   workflow_dispatch:
 
 jobs:
@@ -35,6 +35,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+
+      - name: Test master discovery on loopback
+        run: python3 -B -m unittest discover -s soc-master-server
 
       - uses: actions/setup-java@v4
         with:
@@ -73,7 +76,7 @@ jobs:
 
       - name: Build debug host APK
         shell: bash
-        run: bash android/gradlew -p android --no-daemon assembleDebug lintDebug
+        run: bash android/gradlew -p android --no-daemon assembleDebug
 
       - name: Verify packaged ABIs and data boundary
         shell: pwsh
@@ -102,3 +105,23 @@ jobs:
           name: openxray-android-host-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Save native symbols for crash analysis
+        shell: bash
+        run: |
+          ndk=$(sed -n 's/^android.ndk=//p' misc/android/toolchain.properties)
+          tools="$ANDROID_SDK_ROOT/ndk/$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          main=$(find android/app/build/intermediates/cxx -path '*/obj/arm64-v8a/libmain.so' -print -quit)
+          "$tools/llvm-objcopy" --only-keep-debug "$main" libmain.so.debug
+          "$tools/llvm-readelf" -n "$main" > build-id.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arm64-symbols-${{ github.sha }}
+          path: |
+            libmain.so.debug
+            build-id.txt
+          retention-days: 7
+
+      - name: Android lint
+        run: bash android/gradlew -p android --no-daemon lintDebug

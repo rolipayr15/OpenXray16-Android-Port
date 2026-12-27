@@ -15,7 +15,8 @@ layout(push_constant) uniform WorldConstants
     mat4 worldViewProjection;
     uint materialFlags;
     float detailScale;
-    uvec2 padding;
+    float fogNear;
+    float fogFar;
     uvec2 lighting[3];
     uvec2 rotation[3];
 } constants;

@@ -86,6 +86,7 @@ public:
     void BeginUiFrame();
     void BeginWorldFrame();
     void SetWorldClearColor(float red, float green, float blue);
+    void SetWorldFog(const float* color, float nearPlane, float farPlane);
     void SetWorldLighting(const float* ambient, const float* hemi,
         const float* sunColor, const float* sunDirection);
     void SubmitUiBatch(const AndroidVulkanUiVertex* vertices, std::size_t vertexCount,
