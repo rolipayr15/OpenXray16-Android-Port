@@ -44,13 +44,13 @@ float androidViewDistanceScale = 1.f;
 
 struct AndroidLevelVertexBuffer
 {
-    std::vector<AndroidVulkanWorldVertex> vertices;
+    std::uint32_t count{};
     std::uint32_t combinedBase{};
 };
 
 struct AndroidLevelIndexBuffer
 {
-    std::vector<std::uint16_t> indices;
+    std::uint32_t count{};
     std::uint32_t combinedBase{};
 };
 
@@ -336,7 +336,17 @@ bool ReadLevelVertexBuffers(CStreamReader& geometry, std::vector<AndroidLevelVer
     if (!chunk)
         return false;
 
+    if (chunk->elapsed() < 4)
+    {
+        chunk->close();
+        return false;
+    }
     const std::uint32_t bufferCount = chunk->r_u32();
+    if (bufferCount > chunk->elapsed() / 4)
+    {
+        chunk->close();
+        return false;
+    }
     buffers.resize(bufferCount);
     for (std::uint32_t bufferIndex = 0; bufferIndex < bufferCount; ++bufferIndex)
     {
@@ -345,11 +355,21 @@ bool ReadLevelVertexBuffers(CStreamReader& geometry, std::vector<AndroidLevelVer
         for (std::size_t elementIndex = 0; elementIndex <= MAXD3DDECLLENGTH; ++elementIndex)
         {
             D3DVERTEXELEMENT9 element{};
+            if (chunk->elapsed() < static_cast<intptr_t>(sizeof(element)))
+            {
+                chunk->close();
+                return false;
+            }
             chunk->r(&element, sizeof(element));
             if (element.Stream == 0xff)
             {
                 declarationEnded = true;
                 break;
+            }
+            if (DeclarationTypeSize(element.Type) == 0)
+            {
+                chunk->close();
+                return false;
             }
             declaration.push_back(element);
         }
@@ -364,9 +384,15 @@ bool ReadLevelVertexBuffers(CStreamReader& geometry, std::vector<AndroidLevelVer
             stride = std::max(stride, static_cast<std::size_t>(element.Offset) + DeclarationTypeSize(element.Type));
 
         const auto* position = FindDeclarationElement(declaration, D3DDECLUSAGE_POSITION);
+        if (chunk->elapsed() < 4)
+        {
+            chunk->close();
+            return false;
+        }
         const std::uint32_t vertexCount = chunk->r_u32();
         if (!position || position->Type != D3DDECLTYPE_FLOAT3 || stride == 0 ||
-            vertexCount > static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max()))
+            vertexCount > static_cast<std::size_t>(chunk->elapsed()) / stride ||
+            vertexCount > INT32_MAX - combinedVertices.size())
         {
             chunk->close();
             return false;
@@ -374,11 +400,12 @@ bool ReadLevelVertexBuffers(CStreamReader& geometry, std::vector<AndroidLevelVer
 
         auto& buffer = buffers[bufferIndex];
         buffer.combinedBase = static_cast<std::uint32_t>(combinedVertices.size());
-        buffer.vertices.resize(vertexCount);
+        buffer.count = vertexCount;
         std::vector<std::uint8_t> source(stride);
         const auto* normal = FindDeclarationElement(declaration, D3DDECLUSAGE_NORMAL);
-        for (auto& vertex : buffer.vertices)
+        for (std::uint32_t i = 0; i < vertexCount; ++i)
         {
+            AndroidVulkanWorldVertex vertex{};
             chunk->r(source.data(), source.size());
             vertex.ny = 1.0f;
             std::memcpy(&vertex.x, source.data() + position->Offset, sizeof(float) * 3);
@@ -399,16 +426,37 @@ bool ReadLevelIndexBuffers(CStreamReader& geometry, std::vector<AndroidLevelInde
     if (!chunk)
         return false;
 
+    if (chunk->elapsed() < 4)
+    {
+        chunk->close();
+        return false;
+    }
     const std::uint32_t bufferCount = chunk->r_u32();
+    if (bufferCount > chunk->elapsed() / 4)
+    {
+        chunk->close();
+        return false;
+    }
     buffers.resize(bufferCount);
     for (std::uint32_t bufferIndex = 0; bufferIndex < bufferCount; ++bufferIndex)
     {
         auto& buffer = buffers[bufferIndex];
+        if (chunk->elapsed() < 4)
+        {
+            chunk->close();
+            return false;
+        }
         const std::uint32_t indexCount = chunk->r_u32();
         buffer.combinedBase = static_cast<std::uint32_t>(combinedIndices.size());
-        buffer.indices.resize(indexCount);
-        chunk->r(buffer.indices.data(), buffer.indices.size() * sizeof(std::uint16_t));
-        combinedIndices.insert(combinedIndices.end(), buffer.indices.begin(), buffer.indices.end());
+        if (indexCount > chunk->elapsed() / 2 || indexCount > UINT32_MAX - combinedIndices.size())
+        {
+            chunk->close();
+            return false;
+        }
+        buffer.count = indexCount;
+        combinedIndices.resize(combinedIndices.size() + indexCount);
+        if (indexCount)
+            chunk->r(combinedIndices.data() + buffer.combinedBase, indexCount * sizeof(std::uint16_t));
     }
     chunk->close();
     return true;
@@ -421,10 +469,25 @@ bool ReadLevelSlidingWindows(CStreamReader& geometry,
     if (!chunk)
         return true;
 
+    if (chunk->elapsed() < 4)
+    {
+        chunk->close();
+        return false;
+    }
     const std::uint32_t itemCount = chunk->r_u32();
+    if (itemCount > chunk->elapsed() / 20)
+    {
+        chunk->close();
+        return false;
+    }
     slidingWindows.resize(itemCount);
     for (AndroidLevelSlidingWindow& item : slidingWindows)
     {
+        if (chunk->elapsed() < 20)
+        {
+            chunk->close();
+            return false;
+        }
         // The four reserved values are part of the on-disk format.
         chunk->r_u32();
         chunk->r_u32();
@@ -1089,10 +1152,10 @@ void AndroidVulkanRenderDevice::level_Load(IReader* level)
             const std::uint32_t indexCount = visual->r_u32();
 
             if (vertexBuffer < vertexBuffers.size() && indexBuffer < indexBuffers.size() &&
-                vertexBase <= vertexBuffers[vertexBuffer].vertices.size() &&
-                vertexCount <= vertexBuffers[vertexBuffer].vertices.size() - vertexBase &&
-                indexBase <= indexBuffers[indexBuffer].indices.size() &&
-                indexCount <= indexBuffers[indexBuffer].indices.size() - indexBase)
+                vertexBase <= vertexBuffers[vertexBuffer].count &&
+                vertexCount <= vertexBuffers[vertexBuffer].count - vertexBase &&
+                indexBase <= indexBuffers[indexBuffer].count &&
+                indexCount <= indexBuffers[indexBuffer].count - indexBase)
             {
                 LevelDraw draw{};
                 draw.transform.identity();

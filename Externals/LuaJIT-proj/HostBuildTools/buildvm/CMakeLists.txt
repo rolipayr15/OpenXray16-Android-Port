@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 project(buildvm C)
+separate_arguments(HOST_ACFLAGS)
+separate_arguments(HOST_ALDFLAGS)
 
 get_filename_component(arch_dir "${BUILDVM_ARCH}" DIRECTORY)
 add_executable(buildvm

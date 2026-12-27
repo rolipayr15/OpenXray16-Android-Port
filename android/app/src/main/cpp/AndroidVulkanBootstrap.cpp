@@ -18,6 +18,7 @@
 #include <string>
 #include <sys/stat.h>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace
@@ -376,13 +377,13 @@ public:
 
         std::vector<TextureSnapshot> textures;
         textures.reserve(uiTextures.size());
-        for (const UiTexture& texture : uiTextures)
-            textures.push_back({texture.name, texture.width, texture.height, texture.pixels});
+        for (UiTexture& texture : uiTextures)
+            textures.push_back({std::move(texture.name), texture.width, texture.height, std::move(texture.pixels)});
 
         std::vector<MeshSnapshot> meshes;
         meshes.reserve(worldMeshes.size());
-        for (const WorldGpuMesh& mesh : worldMeshes)
-            meshes.push_back({mesh.alive, mesh.vertices, mesh.indices});
+        for (WorldGpuMesh& mesh : worldMeshes)
+            meshes.push_back({mesh.alive, std::move(mesh.vertices), std::move(mesh.indices)});
 
         const std::string filesPath = applicationFilesPath;
         Shutdown();
@@ -394,15 +395,16 @@ public:
         // by UI, videos, the level and model caches stay valid across resume.
         for (std::size_t index = 1; index < textures.size(); ++index)
         {
-            const TextureSnapshot& texture = textures[index];
+            TextureSnapshot& texture = textures[index];
             const AndroidVulkanUiTexture handle = CreateUiTexture(texture.name.c_str(),
                 texture.width, texture.height, texture.pixels.data(), texture.pixels.size());
+            texture = {};
             if (handle != index + 1)
                 return false;
         }
         for (std::size_t index = 0; index < meshes.size(); ++index)
         {
-            const MeshSnapshot& mesh = meshes[index];
+            MeshSnapshot& mesh = meshes[index];
             if (!mesh.alive)
             {
                 worldMeshes.emplace_back();
@@ -410,6 +412,7 @@ public:
             }
             const AndroidVulkanWorldMesh handle = CreateWorldMesh(mesh.vertices.data(),
                 mesh.vertices.size(), mesh.indices.data(), mesh.indices.size());
+            mesh = {};
             if (handle != index + 1)
                 return false;
         }
@@ -436,7 +439,7 @@ public:
         uploaded.name = name;
         uploaded.pixels.assign(rgbaPixels, rgbaPixels + byteCount);
 
-        uiTextures.push_back(uploaded);
+        uiTextures.push_back(std::move(uploaded));
         const AndroidVulkanUiTexture handle = static_cast<AndroidVulkanUiTexture>(uiTextures.size());
         uiTextureByName.emplace(name, handle);
         return handle;
@@ -603,7 +606,7 @@ public:
         mesh.vertices.assign(vertices, vertices + vertexCount);
         mesh.indices.assign(indices, indices + indexCount);
         mesh.alive = true;
-        worldMeshes.push_back(mesh);
+        worldMeshes.push_back(std::move(mesh));
         return static_cast<AndroidVulkanWorldMesh>(worldMeshes.size());
     }
 
