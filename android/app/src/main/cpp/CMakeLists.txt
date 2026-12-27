@@ -300,6 +300,8 @@ foreach(engine_target IN ITEMS
         $<$<CONFIG:Debug>:DEBUG>
         $<$<NOT:$<CONFIG:Debug>>:NDEBUG>
     )
+    # Keep debug diagnostics while optimizing the simulation and render loop too.
+    target_compile_options(${engine_target} PRIVATE $<$<CONFIG:Debug>:-O2>)
     set_target_properties(${engine_target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endforeach()
 

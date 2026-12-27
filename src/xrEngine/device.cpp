@@ -226,8 +226,47 @@ static void UpdateViewports()
 #ifdef XR_PLATFORM_ANDROID
 #include <atomic>
 #include <android/log.h>
+#include "AndroidTouchControls.hpp"
 namespace
 {
+void DrawGlesTouchControls()
+{
+    if (GEnv.Render->GetBackendAPI() != IRender::BackendAPI::OpenGL)
+        return;
+    AndroidTouchControlsSetGameplayActive(g_pGameLevel && g_pGameLevel->bReady);
+    AndroidTouchControlsSnapshot controls{};
+    if (!AndroidTouchControlsGetSnapshot(controls))
+        return;
+    const auto* viewport = ImGui::GetMainViewport();
+    const float scale = std::min(viewport->Size.x, viewport->Size.y);
+    if (scale <= 0.f)
+        return;
+    auto* overlay = ImGui::GetForegroundDrawList();
+    const auto point = [viewport](float x, float y)
+    {
+        return ImVec2(viewport->Pos.x + x * viewport->Size.x, viewport->Pos.y + y * viewport->Size.y);
+    };
+    const ImU32 edge = IM_COL32(220, 240, 240, 185);
+    const ImU32 active = IM_COL32(72, 168, 184, 155);
+    const ImU32 fill = IM_COL32(34, 48, 48, 85);
+    const float radius = scale * controls.stickRadius;
+    const auto stick = point(controls.stickX, controls.stickY);
+    overlay->AddCircleFilled(stick, radius, fill);
+    overlay->AddCircle(stick, radius, edge);
+    overlay->AddCircleFilled(point(controls.knobX, controls.knobY), radius * .42f, active);
+    static constexpr const char* labels[] = {"F", "Aim", "J", "Run", "Use", "C", "R", "Y",
+        "Drop", "I", "P", "L", "N", "D", "1", "2", "3", "4", "5", "6", "II"};
+    static_assert(std::size(labels) == static_cast<size_t>(AndroidTouchAction::Count));
+    for (const auto& button : controls.buttons)
+    {
+        const auto center = point(button.x, button.y);
+        overlay->AddCircleFilled(center, button.radius * scale, button.pressed ? active : fill);
+        overlay->AddCircle(center, button.radius * scale, edge);
+        const char* label = labels[static_cast<size_t>(button.action)];
+        const auto size = ImGui::CalcTextSize(label);
+        overlay->AddText(ImVec2(center.x - size.x * .5f, center.y - size.y * .5f), IM_COL32_WHITE, label);
+    }
+}
 SDL_TimerID frameWatchTimer{};
 std::atomic<u64> frameWatchState{};
 void MarkAndroidPhase(u32 phase)
@@ -532,6 +571,9 @@ void CRenderDevice::FrameMove()
     stats.EngineTotal.End();
     stats.EngineTotal.FrameEnd();
 
+#ifdef XR_PLATFORM_ANDROID
+    DrawGlesTouchControls();
+#endif
     ImGui::EndFrame();
 }
 
