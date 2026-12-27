@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Small master-list service for OpenXRay Shadow of Chernobyl servers."""
+"""Small master-list service for OpenXRay trilogy servers."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 
 LOG = logging.getLogger("openxray-master")
-PROTOCOL_GAME = "stalkersc"
+GAMES = {"stalkersc", "stalkercs", "stalkercoppc"}
 MAX_LINE = 256
 
 
@@ -28,7 +28,7 @@ class Registry:
     def __init__(self, ttl_seconds: float = 90.0, max_servers: int = 2048) -> None:
         self.ttl_seconds = ttl_seconds
         self.max_servers = max_servers
-        self._servers: dict[tuple[str, int], ServerEntry] = {}
+        self._servers: dict[tuple[str, str, int], ServerEntry] = {}
 
     def _prune(self) -> None:
         oldest_allowed = time.monotonic() - self.ttl_seconds
@@ -36,9 +36,9 @@ class Registry:
         for key in expired:
             del self._servers[key]
 
-    def register(self, address: str, query_port: int) -> bool:
+    def register(self, game: str, address: str, query_port: int) -> bool:
         self._prune()
-        key = (address, query_port)
+        key = (game, address, query_port)
         if key not in self._servers and len(self._servers) >= self.max_servers:
             return False
         is_new = key not in self._servers
@@ -47,13 +47,13 @@ class Registry:
             LOG.info("registered %s:%d", address, query_port)
         return True
 
-    def unregister(self, address: str, query_port: int) -> None:
-        if self._servers.pop((address, query_port), None) is not None:
+    def unregister(self, game: str, address: str, query_port: int) -> None:
+        if self._servers.pop((game, address, query_port), None) is not None:
             LOG.info("unregistered %s:%d", address, query_port)
 
-    def list(self) -> list[ServerEntry]:
+    def list(self, game: str) -> list[ServerEntry]:
         self._prune()
-        return sorted(self._servers.values(), key=lambda item: (item.address, item.query_port))
+        return sorted((v for k, v in self._servers.items() if k[0] == game), key=lambda item: (item.address, item.query_port))
 
 
 class RegistrationProtocol(asyncio.DatagramProtocol):
@@ -70,15 +70,15 @@ class RegistrationProtocol(asyncio.DatagramProtocol):
             if len(data) > MAX_LINE:
                 raise ValueError("packet too long")
             parts = data.decode("ascii", "strict").strip().split()
-            if len(parts) != 3 or parts[1] != PROTOCOL_GAME:
+            if len(parts) != 3 or parts[1] not in GAMES:
                 raise ValueError("invalid command")
             query_port = int(parts[2])
             if not 1 <= query_port <= 65535:
                 raise ValueError("invalid port")
             if parts[0] == "REGISTER":
-                response = b"OK\n" if self.registry.register(addr[0], query_port) else b"FULL\n"
+                response = b"OK\n" if self.registry.register(parts[1], addr[0], query_port) else b"FULL\n"
             elif parts[0] == "UNREGISTER":
-                self.registry.unregister(addr[0], query_port)
+                self.registry.unregister(parts[1], addr[0], query_port)
                 response = b"OK\n"
         except (UnicodeDecodeError, ValueError):
             pass
@@ -125,9 +125,9 @@ class MasterService:
             parts = raw_line.decode("ascii", "strict").strip().split()
             if parts == ["PING"]:
                 response = b"PONG\n.\n"
-            elif parts == ["LIST", PROTOCOL_GAME]:
+            elif len(parts) == 2 and parts[0] == "LIST" and parts[1] in GAMES:
                 lines = ["XRAYMASTER 1"]
-                lines.extend(f"{entry.address} {entry.query_port}" for entry in self.registry.list())
+                lines.extend(f"{entry.address} {entry.query_port}" for entry in self.registry.list(parts[1]))
                 lines.append(".")
                 response = ("\n".join(lines) + "\n").encode("ascii")
         except (asyncio.TimeoutError, UnicodeDecodeError, ValueError):

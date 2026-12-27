@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "GameSpy_MasterServer.h"
+#include "xrGameSpy_MainDefs.h"
 
 #include <array>
 #include <cerrno>
@@ -11,7 +12,7 @@ namespace
 {
 constexpr size_t MaxHostLength = 253;
 constexpr size_t MaxResponseLength = 64 * 1024;
-constexpr const char* ProtocolGame = "stalkersc";
+MasterGame selectedGame = MasterGame::SoC;
 
 std::array<char, MaxHostLength + 1> g_masterHost{};
 unsigned short g_masterPort = 28910;
@@ -104,6 +105,28 @@ bool IsValidIPv4Text(const std::string& value)
 }
 }
 
+void SelectMasterGame(MasterGame game) { selectedGame = game; }
+
+const char* MasterGameName()
+{
+    switch (selectedGame)
+    {
+    case MasterGame::ClearSky: return GAMESPY_GAMENAME_CS;
+    case MasterGame::CallOfPripyat: return GAMESPY_GAMENAME;
+    default: return GAMESPY_GAMENAME_SOC;
+    }
+}
+
+const char* MasterGameKey()
+{
+    switch (selectedGame)
+    {
+    case MasterGame::ClearSky: return GAMESPY_GAMEKEY_CS;
+    case MasterGame::CallOfPripyat: return GAMESPY_GAMEKEY;
+    default: return GAMESPY_GAMEKEY_SOC;
+    }
+}
+
 void ConfigureGameSpyMasterServer(const char* host, unsigned short port)
 {
     g_masterHost.fill('\0');
@@ -139,9 +162,10 @@ bool QueryGameSpyMasterServer(GameSpyMasterEndpointCallback callback, void* cont
     if (socketHandle == INVALID_SOCKET)
         return false;
 
-    constexpr char request[] = "LIST stalkersc\n";
+    char request[64];
+    xr_sprintf(request, "LIST %s\n", MasterGameName());
     std::string response;
-    const bool received = SendAll(socketHandle, request, sizeof(request) - 1) && ReadResponse(socketHandle, response);
+    const bool received = SendAll(socketHandle, request, std::strlen(request)) && ReadResponse(socketHandle, response);
     closesocket(socketHandle);
     if (!received || response.rfind("XRAYMASTER 1\n", 0) != 0)
         return false;
@@ -187,7 +211,7 @@ bool SendGameSpyMasterRegistration(unsigned short queryPort, bool unregisterServ
     SetSocketTimeout(socketHandle, 1000);
 
     char packet[96]{};
-    xr_sprintf(packet, "%s %s %hu\n", unregisterServer ? "UNREGISTER" : "REGISTER", ProtocolGame, queryPort);
+    xr_sprintf(packet, "%s %s %hu\n", unregisterServer ? "UNREGISTER" : "REGISTER", MasterGameName(), queryPort);
     const int sent = sendto(socketHandle, packet, static_cast<int>(std::strlen(packet)), 0,
         reinterpret_cast<const sockaddr*>(&address), sizeof(address));
     closesocket(socketHandle);

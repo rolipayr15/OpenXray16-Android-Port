@@ -25,7 +25,7 @@ bool CGameSpy_Available::CheckAvailableServices(shared_str& resultstr)
     }
 
     GSIACResult result;
-    GSIStartAvailableCheckA(GAMESPY_GAMENAME_SOC);
+    GSIStartAvailableCheckA(MasterGameName());
 
     while ((result = GSIAvailableCheckThink()) == GSIACWaiting)
         msleep(5);

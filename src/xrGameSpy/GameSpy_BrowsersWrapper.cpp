@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "GameSpy_MasterServer.h"
 #include "GameSpy_BrowsersWrapper.h"
 #include "xrCommon/xr_array.h"
 #include "xrCore/Threading/ScopeLock.hpp"
@@ -54,14 +55,10 @@ struct SBrowserConfig
     bool active;
 };
 
-static constexpr SBrowserConfig soc_master_bro = { { GAMESPY_GAMENAME_SOC, GAMESPY_GAMEKEY_SOC }, true };
-
-// This patch intentionally targets Shadow of Chernobyl. Querying all three
-// historical master lists made a dead CoP/CS service poison the unified result.
-static constexpr xr_array<SBrowserConfig, 1> master_lists = { soc_master_bro };
-
 CGameSpy_BrowsersWrapper::CGameSpy_BrowsersWrapper()
 {
+    const SBrowserConfig selected = { { MasterGameName(), MasterGameKey() }, true };
+    const xr_array<SBrowserConfig, 1> master_lists = { selected };
     browsers.resize(master_lists.size());
     for (size_t i = 0; i < master_lists.size(); ++i)
     {

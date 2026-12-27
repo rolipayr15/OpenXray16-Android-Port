@@ -172,7 +172,7 @@ void CGameSpy_Browser::RefreshListInternet(const char* FilterStr)
         m_bTryingToConnectToMasterServer = false;
         if (masterResponded)
         {
-            Msg("- OpenXRay SoC master returned %u server endpoint(s)", context.serverCount);
+            Msg("- OpenXRay master returned %u server endpoint(s)", context.serverCount);
             UpdateServerList();
         }
         m_refresh_lock.Leave();

@@ -177,7 +177,7 @@ public final class LauncherActivity extends Activity {
         viewDistanceHint.setPadding(0, dp(7), 0, 0);
         profileCard.addView(viewDistanceHint, matchWidth());
 
-        profileCard.addView(fieldLabel("Мастер-сервер Shadow of Chernobyl"), matchWidthWithTopMargin(16));
+        profileCard.addView(fieldLabel("Мастер-сервер трилогии"), matchWidthWithTopMargin(16));
         masterServerHost = edit("IP или домен (пусто — стандартный сервис)");
         profileCard.addView(masterServerHost, matchWidth());
         masterServerPort = edit("Порт");

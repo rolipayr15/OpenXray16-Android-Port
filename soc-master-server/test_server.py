@@ -33,6 +33,16 @@ class MasterServiceTest(unittest.IsolatedAsyncioTestCase):
         finally:
             sock.close()
 
+    async def test_isolated_trilogy_lists(self) -> None:
+        games = ["stalkersc", "stalkercs", "stalkercoppc"]
+        for game in games:
+            self.assertEqual(await self.udp_request(f"REGISTER {game} 5445\n"), "OK\n")
+            self.assertEqual(await self.udp_request(f"REGISTER {game} 5445\n"), "OK\n")
+        for game in games:
+            self.assertEqual(await self.request(f"LIST {game}\n"), "XRAYMASTER 1\n127.0.0.1 5445\n.\n")
+            self.assertEqual(await self.udp_request(f"UNREGISTER {game} 5445\n"), "OK\n")
+            self.assertEqual(await self.request(f"LIST {game}\n"), "XRAYMASTER 1\n.\n")
+
     async def test_ping(self) -> None:
         self.assertEqual(await self.request("PING\n"), "PONG\n.\n")
 
@@ -44,9 +54,9 @@ class MasterServiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.request("LIST stalkersc\n"), "XRAYMASTER 1\n.\n")
 
     async def test_rejects_other_games_and_invalid_ports(self) -> None:
-        self.assertEqual(await self.udp_request("REGISTER stalkercoppc 5445\n"), "ERR\n")
+        self.assertEqual(await self.udp_request("REGISTER unknown 5445\n"), "ERR\n")
         self.assertEqual(await self.udp_request("REGISTER stalkersc 70000\n"), "ERR\n")
-        self.assertEqual(await self.request("LIST stalkercoppc\n"), "ERR\n")
+        self.assertEqual(await self.request("LIST unknown\n"), "ERR\n")
 
 
 if __name__ == "__main__":

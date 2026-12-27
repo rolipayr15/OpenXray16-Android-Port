@@ -1037,7 +1037,7 @@ int main(int argc, char** argv)
     if (IsGameSpyMasterServerConfigured())
         __android_log_print(ANDROID_LOG_INFO, LogTag, "Custom master enabled");
     else
-        __android_log_write(ANDROID_LOG_INFO, LogTag, "Custom SoC master disabled; using compatibility backend");
+        __android_log_write(ANDROID_LOG_INFO, LogTag, "Custom master disabled; using compatibility backend");
 
     std::vector<AndroidSafEntry> gameDataRootEntries;
     if (!AndroidSafListDirectory("", gameDataRootEntries))
@@ -1062,6 +1062,9 @@ int main(int argc, char** argv)
 
     GameLayout layout;
     const bool gameDetected = DetectGameLayout(treeFiles, layout);
+    SelectMasterGame(layout.flavor == GameFlavor::CallOfPripyat ? MasterGame::CallOfPripyat :
+        layout.flavor == GameFlavor::ClearSky ? MasterGame::ClearSky : MasterGame::SoC);
+    __android_log_print(ANDROID_LOG_INFO, LogTag, "Master list: %s", MasterGameName());
     if (gameDetected)
     {
         __android_log_print(ANDROID_LOG_INFO, LogTag,

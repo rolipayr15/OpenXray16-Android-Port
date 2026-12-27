@@ -1,6 +1,6 @@
-# OpenXRay SoC master server
+# OpenXRay trilogy master server
 
-A small, dependency-free master list for the Shadow of Chernobyl network mode.
+A small, dependency-free master list for Shadow of Chernobyl, Clear Sky and Call of Pripyat. Use `stalkersc`, `stalkercs` or `stalkercoppc` respectively in all commands below. Each title has an isolated list.
 It is intentionally separate from the Android launcher/engine source so this
 directory can be published as its own repository.
 
