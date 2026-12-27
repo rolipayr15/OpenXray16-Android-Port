@@ -143,3 +143,27 @@ int AndroidSafOpenFile(const char* relativePath)
     environment->DeleteLocalRef(activity);
     return failed ? -1 : descriptor;
 }
+
+bool AndroidSafSyncLoose(const char* prefix)
+{
+    JNIEnv* environment = nullptr;
+    jobject activity = nullptr;
+    jclass activityClass = nullptr;
+    if (!GetActivity(environment, activity, activityClass))
+        return false;
+    jmethodID method = environment->GetMethodID(activityClass, "syncLooseGameData", "(Ljava/lang/String;)Z");
+    bool success = false;
+    if (method)
+    {
+        jstring path = environment->NewStringUTF(prefix);
+        if (path)
+        {
+            success = environment->CallBooleanMethod(activity, method, path) == JNI_TRUE;
+            environment->DeleteLocalRef(path);
+        }
+    }
+    const bool failed = ClearPendingException(environment, "gamedata sync");
+    environment->DeleteLocalRef(activityClass);
+    environment->DeleteLocalRef(activity);
+    return success && !failed;
+}

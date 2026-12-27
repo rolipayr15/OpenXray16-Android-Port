@@ -17,6 +17,12 @@ import org.libsdl.app.SDLActivity;
 import org.libsdl.app.SDLSurface;
 
 import java.io.File;
+import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Locale;
+import android.util.Log;
+import android.widget.Toast;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -170,6 +176,60 @@ public final class OpenXRayActivity extends SDLActivity {
         }
     }
 
+    private final Map<String, LooseGameData.Entry> documents = new HashMap<>();
+
+    // Called on the SDL worker thread once the native layout detector has
+    // selected one game root. The empty prefix represents a direct gamedata pick.
+    public boolean syncLooseGameData(String prefix) {
+        try {
+            Map<String, LooseGameData.Entry> assets = new HashMap<>();
+            for (Map.Entry<String, LooseGameData.Entry> item : documents.entrySet()) {
+                if (item.getValue().size == -2) continue;
+                String path = item.getKey();
+                if (!path.regionMatches(true, 0, prefix, 0, prefix.length())) continue;
+                String name = path.substring(prefix.length()).toLowerCase(Locale.ROOT);
+                if (name.equals("android_smoke.txt") || name.equals("thumbs.db") ||
+                        name.endsWith("/thumbs.db")) continue;
+                if (assets.put(name, item.getValue()) != null)
+                    throw new IOException("Case collision in gamedata: " + name);
+            }
+            Uri tree = Uri.parse(gameDataUri);
+            if (!assets.isEmpty()) {
+                runOnUiThread(() -> Toast.makeText(this,
+                    "Подготовка gamedata (" + assets.size() + " файлов). Первый запуск может занять несколько минут.",
+                    Toast.LENGTH_LONG).show());
+            }
+            int copied = LooseGameData.sync(new File(appFilesPath).toPath(), gameDataUri + "\n" + prefix,
+                assets, new LooseGameData.Source() {
+                    private long lastMessage = android.os.SystemClock.elapsedRealtime();
+
+                    public InputStream open(String id) throws IOException {
+                        return getContentResolver().openInputStream(
+                            DocumentsContract.buildDocumentUriUsingTree(tree, id));
+                    }
+                    public void progress(int completed, int total) {
+                        Log.i("OpenXRay", "gamedata: " + completed + "/" + total);
+                        long now = android.os.SystemClock.elapsedRealtime();
+                        if (now - lastMessage >= 15000) {
+                            lastMessage = now;
+                            runOnUiThread(() -> Toast.makeText(OpenXRayActivity.this,
+                                "Подготовка gamedata: " + completed + " / " + total, Toast.LENGTH_SHORT).show());
+                        }
+                    }
+                });
+            Log.i("OpenXRay", "gamedata ready: files=" + assets.size() + " copied=" + copied);
+            return true;
+        } catch (IOException | RuntimeException e) {
+            Log.e("OpenXRay", "gamedata import failed", e);
+            runOnUiThread(() -> Toast.makeText(this,
+                "Ошибка подготовки gamedata. Проверьте свободное место и сохраните журнал.",
+                Toast.LENGTH_LONG).show());
+            return false;
+        } finally {
+            documents.clear();
+        }
+    }
+
     /** Returns flat type/size/name triples, or null when the persisted tree cannot be read. */
     public String[] listGameDataDirectory(String relativePath) {
         Uri directory = resolveGameDataDocument(relativePath);
@@ -185,7 +245,9 @@ public final class OpenXRayActivity extends SDLActivity {
         String[] projection = {
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_MIME_TYPE,
-            DocumentsContract.Document.COLUMN_SIZE
+            DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED
         };
         try (Cursor cursor = getContentResolver().query(children, projection, null, null, null)) {
             if (cursor == null) {
@@ -196,6 +258,11 @@ public final class OpenXRayActivity extends SDLActivity {
                 if (name != null && !name.isEmpty()) {
                     boolean directoryEntry = DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(1));
                     long size = cursor.isNull(2) ? -1 : cursor.getLong(2);
+                    if (name.equals(".") || name.equals("..") || name.contains("/") ||
+                            name.contains("\\") || name.indexOf(0) >= 0) return null;
+                    String path = relativePath.isEmpty() ? name : relativePath + "/" + name;
+                    documents.put(path, new LooseGameData.Entry(cursor.getString(3),
+                        directoryEntry ? -2 : size, cursor.isNull(4) ? 0 : cursor.getLong(4)));
                     // Flat triples keep the JNI boundary dependency-free and avoid
                     // delimiter escaping for user-controlled display names.
                     names.add(directoryEntry ? "d" : "f");
@@ -249,6 +316,8 @@ public final class OpenXRayActivity extends SDLActivity {
             return null;
         }
 
+        LooseGameData.Entry cached = documents.get(relativePath);
+        if (cached != null) return DocumentsContract.buildDocumentUriUsingTree(tree, cached.id);
         Uri current = DocumentsContract.buildDocumentUriUsingTree(tree, rootId);
         String normalized = relativePath == null ? "" : relativePath.replace('\\', '/');
         for (String segment : normalized.split("/")) {

@@ -15,3 +15,4 @@ struct AndroidSafEntry
 
 bool AndroidSafListDirectory(const char* relativePath, std::vector<AndroidSafEntry>& entries);
 int AndroidSafOpenFile(const char* relativePath);
+bool AndroidSafSyncLoose(const char* prefix);

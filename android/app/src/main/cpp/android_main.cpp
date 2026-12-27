@@ -10,6 +10,7 @@
 #include "xrScriptEngine/script_space.hpp"
 #include "AndroidGameModuleProbe.hpp"
 #include "AndroidSafBridge.hpp"
+#include "LooseLayout.hpp"
 #include "AndroidVulkanRenderDevice.hpp"
 #include "AndroidVulkanRenderServices.hpp"
 #include "AndroidVulkanRendererModule.hpp"
@@ -408,7 +409,7 @@ bool ShouldSkipDirectory(const std::string& baseLower)
 {
     static const std::unordered_set<std::string> skip = {
         ".git", ".svn", ".hg", "$recycle.bin", "system volume information",
-        "android", "dcim", "download", "pictures", "movies", "music",
+        "android", "dcim", "download", "pictures",
         "alarms", "ringtones", "notifications", "podcasts",
     };
     return skip.count(baseLower) != 0;
@@ -456,7 +457,7 @@ bool AndroidSafWalkTree(std::vector<SafDiscoveredFile>& files)
             file.path = current.path.empty() ? entry.name : current.path + "/" + entry.name;
             file.size = entry.size;
 
-            if (IsArchiveByExtension(baseLower))
+            if (baseLower != "thumbs.db" && IsArchiveByExtension(baseLower))
             {
                 file.archive = true;
                 file.archiveName = entry.name;
@@ -626,6 +627,7 @@ std::string SynthesizeFsgame(GameFlavor flavor)
 
 struct GameLayout
 {
+    LooseLayout loose;
     GameFlavor flavor = GameFlavor::Unknown;
     std::string gameRoot;                        // relative dir under the selected tree
     std::string fsgameRelativePath;              // game's own fsgame.ltx ("" if none)
@@ -661,7 +663,7 @@ bool DetectGameLayout(const std::vector<SafDiscoveredFile>& files, GameLayout& l
     // Infer the game root for the "no fsgame.ltx" case from the shallowest
     // archive that implies a game root. This must happen before flavor
     // classification so archive paths can be resolved relative to the root.
-    if (layout.gameRoot.empty())
+    if (bestFsgame.empty())
     {
         for (const SafDiscoveredFile& file : files)
         {
@@ -681,6 +683,9 @@ bool DetectGameLayout(const std::vector<SafDiscoveredFile>& files, GameLayout& l
             }
         }
     }
+
+    for (const auto& file : files)
+        layout.loose.inspect(LowerName(PathRelativeToRoot(file.path, layout.gameRoot)));
 
     // Classify archives under the game root and infer the flavor.
     bool hasRootGamedataDb = false;
@@ -729,6 +734,15 @@ bool DetectGameLayout(const std::vector<SafDiscoveredFile>& files, GameLayout& l
     }
     if (flavor == GameFlavor::ClearSky && !copMarker.empty())
         flavor = GameFlavor::CallOfPripyat;
+    if (layout.loose.system)
+    {
+        if (layout.loose.soc)
+            flavor = GameFlavor::ShadowOfChernobyl;
+        else if (layout.loose.cop)
+            flavor = GameFlavor::CallOfPripyat;
+        else if (layout.loose.cs || flavor == GameFlavor::Unknown)
+            flavor = GameFlavor::ClearSky;
+    }
     layout.flavor = flavor;
 
     // Collect archives under the game root.
@@ -736,7 +750,8 @@ bool DetectGameLayout(const std::vector<SafDiscoveredFile>& files, GameLayout& l
     {
         if (!file.archive)
             continue;
-        if (PathRelativeToRoot(file.path, layout.gameRoot).empty())
+        const std::string relative = LowerName(PathRelativeToRoot(file.path, layout.gameRoot));
+        if (relative.empty() || layout.loose.direct || relative.rfind("gamedata/", 0) == 0)
             continue;
         layout.archives.push_back(&file);
     }
@@ -752,6 +767,11 @@ bool DetectGameLayout(const std::vector<SafDiscoveredFile>& files, GameLayout& l
     {
         layout.fsgameContent = SynthesizeFsgame(layout.flavor);
     }
+
+    // A PC fsgame may disable loose scanning or contain absolute paths.
+    // Use standard Android aliases for a fully unpacked installation.
+    if (layout.loose.system && layout.archives.empty())
+        layout.fsgameContent = SynthesizeFsgame(layout.flavor);
 
     return !layout.archives.empty() || layout.flavor != GameFlavor::Unknown;
 }
@@ -901,11 +921,9 @@ bool VerifyOptionalArchiveFixture()
     return valid;
 }
 
-bool VerifyGameArchiveResource()
+bool VerifyGameSystemConfig()
 {
-    // Opening this small, normally compressed file exercises the archive data
-    // path (mmap plus decompression), not only the archive-index parser. Do not
-    // inspect or log its commercial contents.
+    // Verify actual VFS access before starting the game.
     IReader* reader = FS.r_open("$game_config$", "system.ltx");
     if (!reader)
         return false;
@@ -916,7 +934,7 @@ bool VerifyGameArchiveResource()
         return false;
 
     __android_log_print(
-        ANDROID_LOG_INFO, LogTag, "Read system.ltx through archive VFS (%zu bytes)", size);
+        ANDROID_LOG_INFO, LogTag, "Read system.ltx through game VFS (%zu bytes)", size);
     return true;
 }
 
@@ -981,8 +999,7 @@ bool VerifyGameConfigurationGraph()
         return false;
 
     // This invokes the real engine INI parser, including all recursive
-    // #include directives resolved through the descriptor-backed archive VFS.
-    // No configuration contents are copied out of the user's installation.
+    // #include directives resolved through the game VFS.
     CInifile systemConfig(systemReader, configRoot);
     FS.r_close(systemReader);
     if (systemConfig.section_count() == 0 ||
@@ -1133,6 +1150,15 @@ int main(int argc, char** argv)
     __android_log_print(ANDROID_LOG_INFO, LogTag,
         "xrGame Android runtime link probe passed (game_PlayerState=%u bytes)", playerStateSize);
 
+    const std::string loosePrefix = layout.loose.direct ? "" :
+        (layout.gameRoot.empty() ? "gamedata/" : layout.gameRoot + "/gamedata/");
+    if (!AndroidSafSyncLoose(loosePrefix.c_str()))
+    {
+        __android_log_write(ANDROID_LOG_ERROR, LogTag, "Failed to prepare loose game resources");
+        SDL_Quit();
+        return 20;
+    }
+
     std::string fixtureConfig;
     const std::string& fsgame = layout.fsgameContent.empty()
         ? SynthesizeFsgame(GameFlavor::ShadowOfChernobyl) : layout.fsgameContent;
@@ -1170,27 +1196,27 @@ int main(int argc, char** argv)
     }
 
     // A single archive is the redistributable fixture, not a full install.
-    const bool hasArchives = archiveMirror.size() > 1;
-    if (archiveMirror.size() == 1)
+    const bool hasGame = layout.loose.system || archiveMirror.size() > 1;
+    if (!hasGame && archiveMirror.size() == 1)
     {
         __android_log_write(ANDROID_LOG_WARN, LogTag,
             "Only one archive found; treating it as an incomplete installation");
     }
-    if (hasArchives && !VerifyGameArchiveResource())
+    if (hasGame && !VerifyGameSystemConfig())
     {
-        __android_log_write(ANDROID_LOG_ERROR, LogTag, "Could not read system.ltx from archive VFS");
+        __android_log_write(ANDROID_LOG_ERROR, LogTag, "Could not read system.ltx from game VFS");
         Core._destroy();
         SDL_Quit();
         return 8;
     }
-    if (hasArchives && !VerifyGameExecutionResources())
+    if (hasGame && !VerifyGameExecutionResources())
     {
         __android_log_write(ANDROID_LOG_ERROR, LogTag, "Game execution resource preflight failed");
         Core._destroy();
         SDL_Quit();
         return 18;
     }
-    if (hasArchives && !VerifyGameConfigurationGraph())
+    if (hasGame && !VerifyGameConfigurationGraph())
     {
         __android_log_write(ANDROID_LOG_ERROR, LogTag, "Game configuration compatibility preflight failed");
         Core._destroy();
@@ -1199,7 +1225,7 @@ int main(int argc, char** argv)
     }
     __android_log_write(ANDROID_LOG_INFO, LogTag, "xrCore private filesystem smoke test passed");
 
-    if (hasArchives)
+    if (hasGame)
     {
         // The preflight deliberately owns a short xrCore/SDL lifecycle so a
         // bad installation fails before any game state is created. Restart
