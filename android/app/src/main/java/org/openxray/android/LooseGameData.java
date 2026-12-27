@@ -94,6 +94,9 @@ final class LooseGameData {
                     Map.Entry<Path, Entry> item = it.next();
                     String name = root.relativize(item.getKey()).toString();
                     Entry entry = item.getValue();
+                    // TextureDescrManager opens every texture thumbnail header
+                    // at startup. Import these with the parallel bootstrap batch.
+                    if (name.startsWith("textures/") && name.endsWith(".thm")) continue;
                     if (!(name.startsWith("textures/") || name.startsWith("sounds/") ||
                             name.startsWith("meshes/") || name.startsWith("levels/")) ||
                             entry.size <= 0 || entry.size > Integer.MAX_VALUE ||

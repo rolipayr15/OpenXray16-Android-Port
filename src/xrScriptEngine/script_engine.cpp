@@ -54,6 +54,7 @@ setfenv(1, this) ";
 
 static const char* file_header = nullptr;
 
+#ifndef XR_PLATFORM_ANDROID
 static void* lua_alloc(void* ud, void* ptr, size_t osize, size_t nsize)
 {
     (void)ud;
@@ -65,6 +66,7 @@ static void* lua_alloc(void* ud, void* ptr, size_t osize, size_t nsize)
     }
     return xr_realloc(ptr, nsize);
 }
+#endif
 
 static void* __cdecl luabind_allocator(void* context, const void* pointer, size_t const size)
 {
@@ -129,7 +131,13 @@ void CScriptEngine::reinit()
         lua_close(m_virtual_machine);
         UnregisterState(m_virtual_machine);
     }
+#ifdef XR_PLATFORM_ANDROID
+    // Use the same LuaJIT allocator as the Android runtime probe. A pointer
+    // returned by the engine heap need not fit LuaJIT's GC address range.
+    m_virtual_machine = luaL_newstate();
+#else
     m_virtual_machine = lua_newstate(lua_alloc, nullptr);
+#endif
     if (!m_virtual_machine)
     {
         Log("! ERROR : Cannot initialize script virtual machine!");
@@ -786,7 +794,13 @@ void CScriptEngine::init(export_func exporter, bool loadGlobalNamespace)
     ZoneScoped;
 
     reinit();
+    // Callers immediately register script classes, so returning with a null
+    // state would only move the crash into the next registration call.
+    CHECK_OR_EXIT(m_virtual_machine, "Cannot create the Lua VM for game scripts");
     luabind::open(lua());
+#ifdef XR_PLATFORM_ANDROID
+    Log("Android game LuaJIT state and luabind initialized");
+#endif
 
     // Workarounds to preserve backwards compatibility with game scripts
     {
