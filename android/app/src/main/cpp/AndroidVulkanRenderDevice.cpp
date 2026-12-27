@@ -129,6 +129,13 @@ float InterpolateDetailPalette(const std::array<std::uint8_t, 4>& palette, float
     return top * (1.f - z) + bottom * z;
 }
 
+// X-Ray uses row vectors. Each row becomes a GLSL column.
+void CopyWorldRotation(const Fmatrix& m, float (&out)[9])
+{
+    const float rows[] = {m._11, m._12, m._13, m._21, m._22, m._23, m._31, m._32, m._33};
+    std::copy_n(rows, 9, out);
+}
+
 float MaximumTransformScale(const Fmatrix& transform)
 {
     const float x = _sqrt(transform._11 * transform._11 + transform._12 * transform._12 +
@@ -1178,6 +1185,7 @@ void AndroidVulkanRenderDevice::level_Load(IReader* level)
                         }
                     }
                 }
+                CopyWorldRotation(draw.transform, draw.worldRotation);
                 levelDraws.push_back(draw);
             }
             else
@@ -1353,6 +1361,7 @@ void AndroidVulkanRenderDevice::add_Visual(
         worldViewProjection.mul(fullTransform, transform);
         std::memcpy(draw.worldViewProjection, &worldViewProjection._11,
             sizeof(draw.worldViewProjection));
+        CopyWorldRotation(transform, draw.worldRotation);
         dynamicDraws.push_back(draw);
     }
 }
@@ -1492,7 +1501,7 @@ void AndroidVulkanRenderDevice::Render()
             Fmatrix worldViewProjection;
             worldViewProjection.mul(Device.mFullTransform, draw.transform);
             renderer.SubmitWorldMesh(levelMesh, draw.firstIndex, draw.indexCount,
-                draw.vertexOffset, &worldViewProjection._11, draw.texture,
+                draw.vertexOffset, &worldViewProjection._11, draw.worldRotation, draw.texture,
                 draw.lightmapTexture, draw.hemiTexture, draw.detailTexture,
                 draw.detailScale, draw.materialFlags);
             ++visibleLevelDraws;
@@ -1502,11 +1511,11 @@ void AndroidVulkanRenderDevice::Render()
     {
         if (model.mesh != 0 && model.drawIndexCount != 0)
             renderer.SubmitWorldMesh(model.mesh, 0, model.drawIndexCount, 0,
-                &Device.mFullTransform._11, model.texture, 0, 0, 0, 1.f, 8u | 16u);
+                &Device.mFullTransform._11, nullptr, model.texture, 0, 0, 0, 1.f, 8u | 16u);
     }
     for (const DynamicDraw& draw : dynamicDraws)
         renderer.SubmitWorldMesh(draw.mesh, 0, draw.indexCount, 0,
-            draw.worldViewProjection, draw.texture, 0, 0, 0, 1.f,
+            draw.worldViewProjection, draw.worldRotation, draw.texture, 0, 0, 0, 1.f,
             draw.materialFlags | (draw.hud ? 4u : 0u));
 
     if (frameIndex != 0 && frameIndex % 300 == 0)

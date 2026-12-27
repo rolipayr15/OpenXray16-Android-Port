@@ -15,7 +15,15 @@ layout(push_constant) uniform WorldConstants
     mat4 worldViewProjection;
     uint materialFlags;
     float detailScale;
+    uvec2 padding;
+    uvec2 lighting[3];
+    uvec2 rotation[3];
 } constants;
+
+vec4 decodeColumn(uvec2 packedValue)
+{
+    return vec4(unpackHalf2x16(packedValue.x), unpackHalf2x16(packedValue.y));
+}
 
 void main()
 {
@@ -24,7 +32,9 @@ void main()
     // Horizontal input and UI stay in physical screen coordinates; keeping X
     // unchanged also avoids mirroring the world, minimap and HUD weapon.
     gl_Position.y = -gl_Position.y;
-    vertexNormal = normal;
+    mat3 rotation = mat3(decodeColumn(constants.rotation[0]).xyz,
+        decodeColumn(constants.rotation[1]).xyz, decodeColumn(constants.rotation[2]).xyz);
+    vertexNormal = rotation * normal;
     vertexTexcoord = texcoord;
     vertexLightmapTexcoord = lightmapTexcoord;
     vertexDetailTexcoord = texcoord * constants.detailScale;

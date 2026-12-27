@@ -90,18 +90,16 @@ struct WorldPushConstants
     std::uint32_t materialFlags{};
     float detailScale{1.f};
     std::uint32_t padding[2]{};
-    float ambientAndSunDirectionX[4]{};
-    float hemiAndSunDirectionY[4]{};
-    float sunColorAndDirectionZ[4]{};
-    // Upper-left 3x3 of the model->world rotation, passed as GLSL mat3 columns
-    // (each column padded to a vec4 per std430). world.vert computes
-    // worldNormal = mat3(col0, col1, col2) * normal.
-    float normalMatrixCol0[4]{};
-    float normalMatrixCol1[4]{};
-    float normalMatrixCol2[4]{};
+    // Six uvec2 pairs decoded by unpackHalf2x16. No shaderFloat16 required.
+    _Float16 ambientAndSunDirectionX[4]{};
+    _Float16 hemiAndSunDirectionY[4]{};
+    _Float16 sunColorAndDirectionZ[4]{};
+    _Float16 normalMatrixCol0[4]{};
+    _Float16 normalMatrixCol1[4]{};
+    _Float16 normalMatrixCol2[4]{};
 };
 
-static_assert(sizeof(WorldPushConstants) == 176);
+static_assert(sizeof(WorldPushConstants) == 128);
 
 void SetIdentityRotation(float (&rotation)[9])
 {
@@ -2000,8 +1998,15 @@ private:
 
         VkSemaphoreCreateInfo semaphoreInfo{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         result = vkCreateSemaphore(device, &semaphoreInfo, nullptr, &imageAvailable);
-        if (result == VK_SUCCESS)
-            result = vkCreateSemaphore(device, &semaphoreInfo, nullptr, &renderFinished);
+        // The graphics fence does not signal completion of the present wait.
+        // Reacquiring an image permits reuse of its own present semaphore.
+        renderFinished.resize(swapchainImages.size(), VK_NULL_HANDLE);
+        for (auto& semaphore : renderFinished)
+        {
+            if (result != VK_SUCCESS)
+                break;
+            result = vkCreateSemaphore(device, &semaphoreInfo, nullptr, &semaphore);
+        }
         VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
         if (result == VK_SUCCESS)
             result = vkCreateFence(device, &fenceInfo, nullptr, &frameFence);
@@ -2224,7 +2229,7 @@ private:
         submit.commandBufferCount = 1;
         submit.pCommandBuffers = &commandBuffer;
         submit.signalSemaphoreCount = 1;
-        submit.pSignalSemaphores = &renderFinished;
+        submit.pSignalSemaphores = &renderFinished[imageIndex];
         result = vkResetFences(device, 1, &frameFence);
         if (result != VK_SUCCESS)
         {
@@ -2241,7 +2246,7 @@ private:
 
         VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
         present.waitSemaphoreCount = 1;
-        present.pWaitSemaphores = &renderFinished;
+        present.pWaitSemaphores = &renderFinished[imageIndex];
         present.swapchainCount = 1;
         present.pSwapchains = &swapchain;
         present.pImageIndices = &imageIndex;
@@ -2366,8 +2371,9 @@ private:
             vkDeviceWaitIdle(device);
         if (device != VK_NULL_HANDLE && frameFence != VK_NULL_HANDLE)
             vkDestroyFence(device, frameFence, nullptr);
-        if (device != VK_NULL_HANDLE && renderFinished != VK_NULL_HANDLE)
-            vkDestroySemaphore(device, renderFinished, nullptr);
+        for (auto semaphore : renderFinished)
+            if (semaphore != VK_NULL_HANDLE)
+                vkDestroySemaphore(device, semaphore, nullptr);
         if (device != VK_NULL_HANDLE && imageAvailable != VK_NULL_HANDLE)
             vkDestroySemaphore(device, imageAvailable, nullptr);
         if (device != VK_NULL_HANDLE && commandPool != VK_NULL_HANDLE)
@@ -2445,7 +2451,7 @@ private:
         if (instance != VK_NULL_HANDLE)
             vkDestroyInstance(instance, nullptr);
 
-        renderFinished = VK_NULL_HANDLE;
+        renderFinished.clear();
         imageAvailable = VK_NULL_HANDLE;
         frameFence = VK_NULL_HANDLE;
         frameInFlight = false;
@@ -2542,7 +2548,7 @@ private:
     VkCommandPool commandPool = VK_NULL_HANDLE;
     VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
     VkSemaphore imageAvailable = VK_NULL_HANDLE;
-    VkSemaphore renderFinished = VK_NULL_HANDLE;
+    std::vector<VkSemaphore> renderFinished;
     VkFence frameFence = VK_NULL_HANDLE;
     bool frameInFlight{};
     bool initialized = false;

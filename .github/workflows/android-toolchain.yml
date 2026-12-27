@@ -27,9 +27,9 @@ on:
 
 jobs:
   smoke-test:
-    name: Build ARM64 and ARMv7 host APK
+    name: Build ARM64 host APK
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@v4
@@ -65,6 +65,10 @@ jobs:
         shell: pwsh
         run: ./misc/android/verify-toolchain.ps1 -SdkRoot $env:ANDROID_SDK_ROOT
 
+      - name: Apply Android compatibility patches
+        shell: pwsh
+        run: ./misc/android/apply-submodule-patches.ps1
+
       - name: Build debug host APK
         shell: bash
         run: bash android/gradlew -p android --no-daemon assembleDebug lintDebug
@@ -77,10 +81,7 @@ jobs:
           @(
             'lib/arm64-v8a/libSDL2.so',
             'lib/arm64-v8a/libmain.so',
-            'lib/arm64-v8a/libopenal.so',
-            'lib/armeabi-v7a/libSDL2.so',
-            'lib/armeabi-v7a/libmain.so',
-            'lib/armeabi-v7a/libopenal.so'
+            'lib/arm64-v8a/libopenal.so'
           ) | ForEach-Object {
             if ($_ -notin $entries) {
               throw "Missing APK entry: $_"

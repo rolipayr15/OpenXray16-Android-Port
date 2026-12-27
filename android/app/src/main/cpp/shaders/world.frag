@@ -16,13 +16,21 @@ layout(push_constant) uniform WorldConstants
     mat4 worldViewProjection;
     uint materialFlags;
     float detailScale;
-    vec4 ambientAndSunDirectionX;
-    vec4 hemiAndSunDirectionY;
-    vec4 sunColorAndDirectionZ;
+    uvec2 padding;
+    uvec2 lighting[3];
+    uvec2 rotation[3];
 } constants;
+
+vec4 decodeColumn(uvec2 packedValue)
+{
+    return vec4(unpackHalf2x16(packedValue.x), unpackHalf2x16(packedValue.y));
+}
 
 void main()
 {
+    vec4 ambientAndSunDirectionX = decodeColumn(constants.lighting[0]);
+    vec4 hemiAndSunDirectionY = decodeColumn(constants.lighting[1]);
+    vec4 sunColorAndDirectionZ = decodeColumn(constants.lighting[2]);
     vec3 n = normalize(vertexNormal);
     vec4 base = texture(baseTexture, vertexTexcoord);
     if ((constants.materialFlags & 8u) != 0u && base.a < 0.18)
@@ -33,23 +41,23 @@ void main()
         vec4 lightmap = texture(lightmapTexture, vertexLightmapTexcoord);
         float hemiOcclusion = (constants.materialFlags & 2u) != 0u ?
             texture(hemiTexture, vertexLightmapTexcoord).a : 1.0;
-        vec3 sunDirection = normalize(vec3(constants.ambientAndSunDirectionX.a,
-            constants.hemiAndSunDirectionY.a, constants.sunColorAndDirectionZ.a));
+        vec3 sunDirection = normalize(vec3(ambientAndSunDirectionX.a,
+            hemiAndSunDirectionY.a, sunColorAndDirectionZ.a));
         float sunAmount = max(dot(n, -sunDirection), 0.0) * lightmap.a;
-        vec3 lighting = constants.ambientAndSunDirectionX.rgb + lightmap.rgb +
-            constants.hemiAndSunDirectionY.rgb * hemiOcclusion +
-            constants.sunColorAndDirectionZ.rgb * sunAmount;
+        vec3 lighting = ambientAndSunDirectionX.rgb + lightmap.rgb +
+            hemiAndSunDirectionY.rgb * hemiOcclusion +
+            sunColorAndDirectionZ.rgb * sunAmount;
         outputColor = vec4(base.rgb * lighting * 2.0, base.a);
     }
     else
     {
-        vec3 sunDirection = normalize(vec3(constants.ambientAndSunDirectionX.a,
-            constants.hemiAndSunDirectionY.a, constants.sunColorAndDirectionZ.a));
+        vec3 sunDirection = normalize(vec3(ambientAndSunDirectionX.a,
+            hemiAndSunDirectionY.a, sunColorAndDirectionZ.a));
         float sunAmount = max(dot(n, -sunDirection), 0.0);
         float hemiAmount = 0.35 + 0.65 * max(n.y, 0.0);
-        vec3 lighting = constants.ambientAndSunDirectionX.rgb +
-            constants.hemiAndSunDirectionY.rgb * hemiAmount +
-            constants.sunColorAndDirectionZ.rgb * sunAmount;
+        vec3 lighting = ambientAndSunDirectionX.rgb +
+            hemiAndSunDirectionY.rgb * hemiAmount +
+            sunColorAndDirectionZ.rgb * sunAmount;
         outputColor = vec4(base.rgb * max(lighting * 2.0, vec3(0.12)), base.a);
     }
 
