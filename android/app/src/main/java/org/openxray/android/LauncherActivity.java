@@ -38,6 +38,7 @@ public final class LauncherActivity extends Activity {
     public static final String ACTION_RUN_PROFILE = "org.openxray.android.RUN_PROFILE";
     public static final String EXTRA_PROFILE_ID = "org.openxray.android.PROFILE_ID";
 
+    private static final int EXPORT_LOGS = 1002;
     private static final int SELECT_GAME_DATA_REQUEST = 1001;
     private static final String PREFERENCES = "openxray_launcher";
     private static final String LEGACY_GAME_DATA_URI = "game_data_uri";
@@ -202,6 +203,22 @@ public final class LauncherActivity extends Activity {
                 launchProfile(activeProfile, false);
         });
         content.addView(launchButton, matchWidthWithTopMargin(16));
+        Button logs = button("Сохранить логи последней игры (.zip)", false);
+        logs.setOnClickListener(view -> {
+            if (!GameDiagnostics.available(this)) {
+                Toast.makeText(this, "Сначала запустите игру", Toast.LENGTH_LONG).show();
+                return;
+            }
+            new AlertDialog.Builder(this).setTitle("Экспорт диагностики")
+                .setMessage("Архив может содержать пути, сетевые адреса, имена игроков и данные сбоя. Проверьте его перед отправкой. Следующий запуск заменит журнал.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Сохранить", (dialog, which) -> startActivityForResult(
+                    new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/zip").putExtra(Intent.EXTRA_TITLE,
+                            "OpenXRdroid16-" + System.currentTimeMillis() + ".zip"), EXPORT_LOGS))
+                .show();
+        });
+        content.addView(logs, matchWidthWithTopMargin(10));
         Button shortcut = button("Создать ярлык профиля", false);
         shortcut.setOnClickListener(view -> {
             if (saveEditorToActiveProfile(true))
@@ -410,6 +427,19 @@ public final class LauncherActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == EXPORT_LOGS) {
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+            Uri target = data.getData();
+            new Thread(() -> {
+                try {
+                    GameDiagnostics.export(getApplicationContext(), target);
+                    runOnUiThread(() -> Toast.makeText(this, "Архив сохранён", Toast.LENGTH_LONG).show());
+                } catch (java.io.IOException | RuntimeException e) {
+                    runOnUiThread(() -> Toast.makeText(this, "Не удалось сохранить архив", Toast.LENGTH_LONG).show());
+                }
+            }, "export-logs").start();
+            return;
+        }
         if (requestCode != SELECT_GAME_DATA_REQUEST || resultCode != RESULT_OK || data == null || activeProfile == null)
             return;
         Uri selectedUri = data.getData();

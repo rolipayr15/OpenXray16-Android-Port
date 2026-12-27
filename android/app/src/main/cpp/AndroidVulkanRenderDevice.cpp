@@ -1647,6 +1647,8 @@ void AndroidVulkanRenderDevice::Create(
             "Android render dimensions synchronized to swapchain: %ux%u", width, height);
     }
     frameIndex = 0;
+    previousPresent = 0;
+    frameSamples = 0;
     frameLoopStart = SDL_GetPerformanceCounter();
 
     if (failed)
@@ -1682,6 +1684,8 @@ void AndroidVulkanRenderDevice::Reset(
             "Android Vulkan surface restoration failed");
     }
     frameIndex = 0;
+    previousPresent = 0;
+    frameSamples = 0;
     frameLoopStart = SDL_GetPerformanceCounter();
 }
 
@@ -1741,6 +1745,33 @@ void AndroidVulkanRenderDevice::End()
     ++frameIndex;
     SubmitTouchControls();
     failed = !renderer.DrawFrame(frameIndex, elapsedSeconds);
+    if (failed || !frequency)
+        return;
+
+    // CPU-visible time between successful presents, including game simulation.
+    const auto now = SDL_GetPerformanceCounter();
+    if (previousPresent)
+    {
+        const float ms = static_cast<float>(1000.0 * (now - previousPresent) / frequency);
+        frameTimes[frameSamples++] = ms;
+        if (ms > 100.0f)
+            __android_log_print(ANDROID_LOG_WARN, LogTag, "Frame stall %.2f ms", ms);
+        if (frameSamples == 120)
+        {
+            std::sort(frameTimes, frameTimes + frameSamples);
+            double total = 0;
+            for (float sample : frameTimes)
+                total += sample;
+            std::uint32_t width = 0, height = 0;
+            renderer.GetSurfaceSize(width, height);
+            __android_log_print(ANDROID_LOG_INFO, LogTag,
+                "Present %ux%u frames=120 fps=%.2f ms p50=%.2f p95=%.2f p99=%.2f max=%.2f",
+                width, height, total > 0 ? 120000.0 / total : 0.0,
+                frameTimes[59], frameTimes[113], frameTimes[118], frameTimes[119]);
+            frameSamples = 0;
+        }
+    }
+    previousPresent = now;
 }
 
 void AndroidVulkanRenderDevice::SubmitTouchControls()

@@ -32,6 +32,17 @@ public final class OpenXRayActivity extends SDLActivity {
     public static final String EXTRA_MASTER_SERVER_HOST = "org.openxray.android.MASTER_SERVER_HOST";
     public static final String EXTRA_MASTER_SERVER_PORT = "org.openxray.android.MASTER_SERVER_PORT";
 
+    private final GameDiagnostics diagnostics = new GameDiagnostics();
+
+    @Override
+    protected void onDestroy() {
+        try {
+            super.onDestroy();
+        } finally {
+            diagnostics.stop();
+        }
+    }
+
     private String gameDataUri = "";
     private String profileId = "default";
     private String profileName = "Default";
@@ -71,6 +82,7 @@ public final class OpenXRayActivity extends SDLActivity {
         if (!profileDirectory.exists())
             profileDirectory.mkdirs();
         appFilesPath = profileDirectory.getAbsolutePath();
+        diagnostics.start(this, renderScale, viewDistance);
         super.onCreate(savedInstanceState);
     }
 

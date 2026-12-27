@@ -1015,7 +1015,6 @@ bool VerifyGameConfigurationGraph()
 
 int main(int argc, char** argv)
 {
-    const char* gameDataUri = FindArgument(argc, argv, "--game-data-uri");
     const char* appFilesPath = FindArgument(argc, argv, "--app-files-path");
     const char* profileId = FindArgument(argc, argv, "--profile-id");
     const char* renderScale = FindArgument(argc, argv, "--render-scale");
@@ -1032,13 +1031,11 @@ int main(int argc, char** argv)
         std::clamp(parsedMasterPort, 1L, 65535L));
     ConfigureGameSpyMasterServer(masterHost, masterPort);
     OutputDebugString("Starting OpenXRay Android SDL host");
-    __android_log_print(ANDROID_LOG_INFO, LogTag, "Selected game-data tree: %s", gameDataUri);
-    __android_log_print(ANDROID_LOG_INFO, LogTag, "Private engine files: %s", appFilesPath);
     __android_log_print(ANDROID_LOG_INFO, LogTag,
         "Launch profile: %s; render scale: %s%%; view distance: %.0f%%",
         profileId, renderScale, viewDistancePercent);
     if (IsGameSpyMasterServerConfigured())
-        __android_log_print(ANDROID_LOG_INFO, LogTag, "Custom SoC master: %s:%hu", masterHost, masterPort);
+        __android_log_print(ANDROID_LOG_INFO, LogTag, "Custom master enabled");
     else
         __android_log_write(ANDROID_LOG_INFO, LogTag, "Custom SoC master disabled; using compatibility backend");
 

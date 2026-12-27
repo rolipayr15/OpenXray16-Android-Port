@@ -204,6 +204,9 @@ private:
     SDL_Window* window{};
     std::uint64_t frameIndex{};
     std::uint64_t frameLoopStart{};
+    std::uint64_t previousPresent{};
+    float frameTimes[120]{};
+    unsigned frameSamples{};
     AndroidVulkanWorldMesh levelMesh{};
     std::vector<LevelDraw> levelDraws;
     std::unordered_map<IRenderVisual*, DynamicMesh> dynamicMeshes;
