@@ -5,6 +5,7 @@
 #include "Include/xrRender/ParticleCustom.h"
 #include "Include/xrRender/RenderVisual.h"
 #include "xrEngine/device.h"
+#include "xrEngine/defines.h"
 #include "xrEngine/IGame_Persistent.h"
 #include "xrEngine/IGame_Level.h"
 #include "xrEngine/Environment.h"
@@ -48,6 +49,7 @@ float androidViewDistanceScale = 1.f;
 
 struct AndroidLevelVertexBuffer
 {
+    bool vertexLighting{};
     std::uint32_t count{};
     std::uint32_t combinedBase{};
 };
@@ -407,6 +409,9 @@ bool ReadLevelVertexBuffers(CStreamReader& geometry, std::vector<AndroidLevelVer
         buffer.count = vertexCount;
         std::vector<std::uint8_t> source(stride);
         const auto* normal = FindDeclarationElement(declaration, D3DDECLUSAGE_NORMAL);
+        const auto* color = FindDeclarationElement(declaration, D3DDECLUSAGE_COLOR);
+        buffer.vertexLighting = color && normal && color->Type == D3DDECLTYPE_D3DCOLOR &&
+            normal->Type == D3DDECLTYPE_D3DCOLOR && !FindDeclarationElement(declaration, D3DDECLUSAGE_TEXCOORD, 1);
         for (std::uint32_t i = 0; i < vertexCount; ++i)
         {
             AndroidVulkanWorldVertex vertex{};
@@ -415,7 +420,14 @@ bool ReadLevelVertexBuffers(CStreamReader& geometry, std::vector<AndroidLevelVer
             std::memcpy(&vertex.x, source.data() + position->Offset, sizeof(float) * 3);
             DecodeNormal(source.data(), normal, vertex);
             DecodeTexcoord(source.data(), declaration, vertex);
-            DecodeLightmapTexcoord(source.data(), declaration, vertex);
+            if (buffer.vertexLighting)
+            {
+                // Match deffer_base_flat.vs: color.a is sun visibility, normal.a is hemisphere.
+                vertex.u2 = PackedAlphaFraction(source.data(), color);
+                vertex.v2 = PackedAlphaFraction(source.data(), normal);
+            }
+            else
+                DecodeLightmapTexcoord(source.data(), declaration, vertex);
             combinedVertices.push_back(vertex);
         }
     }
@@ -541,169 +553,6 @@ bool ReadVisualSlidingWindow(IReader& visual,
         }
     }
     return false;
-}
-
-void AppendCircle(std::vector<AndroidVulkanUiVertex>& vertices, float x, float y,
-    float radius, std::uint32_t color, bool filled)
-{
-    constexpr int segments = 32;
-    if (filled)
-    {
-        for (int segment = 0; segment < segments; ++segment)
-        {
-            const float a0 = static_cast<float>(segment) * PI_MUL_2 / segments;
-            const float a1 = static_cast<float>(segment + 1) * PI_MUL_2 / segments;
-            vertices.push_back({x, y, 0.f, color, 0.f, 0.f});
-            vertices.push_back({x + std::cos(a0) * radius, y + std::sin(a0) * radius,
-                0.f, color, 0.f, 0.f});
-            vertices.push_back({x + std::cos(a1) * radius, y + std::sin(a1) * radius,
-                0.f, color, 0.f, 0.f});
-        }
-    }
-    else
-    {
-        for (int segment = 0; segment < segments; ++segment)
-        {
-            const float a0 = static_cast<float>(segment) * PI_MUL_2 / segments;
-            const float a1 = static_cast<float>(segment + 1) * PI_MUL_2 / segments;
-            vertices.push_back({x + std::cos(a0) * radius, y + std::sin(a0) * radius,
-                0.f, color, 0.f, 0.f});
-            vertices.push_back({x + std::cos(a1) * radius, y + std::sin(a1) * radius,
-                0.f, color, 0.f, 0.f});
-        }
-    }
-}
-
-void AppendGlyphLine(std::vector<AndroidVulkanUiVertex>& vertices, float cx, float cy,
-    float radius, float x0, float y0, float x1, float y1, std::uint32_t color)
-{
-    vertices.push_back({cx + x0 * radius, cy + y0 * radius, 0.f, color, 0.f, 0.f});
-    vertices.push_back({cx + x1 * radius, cy + y1 * radius, 0.f, color, 0.f, 0.f});
-}
-
-void AppendTouchGlyph(std::vector<AndroidVulkanUiVertex>& vertices, AndroidTouchAction action,
-    float x, float y, float radius, std::uint32_t color)
-{
-    auto line = [&](float x0, float y0, float x1, float y1)
-    {
-        AppendGlyphLine(vertices, x, y, radius, x0, y0, x1, y1, color);
-    };
-    auto letter = [&](char glyph)
-    {
-        switch (glyph)
-        {
-        case 'F':
-            line(-.30f, .45f, -.30f, -.45f); line(-.30f, -.45f, .34f, -.45f);
-            line(-.30f, -.05f, .22f, -.05f); break;
-        case 'R':
-            line(-.30f, .45f, -.30f, -.45f); line(-.30f, -.45f, .20f, -.45f);
-            line(.20f, -.45f, .34f, -.25f); line(.34f, -.25f, .20f, -.05f);
-            line(.20f, -.05f, -.30f, -.05f); line(0.f, -.05f, .38f, .45f); break;
-        case 'I':
-            line(-.28f, -.45f, .28f, -.45f); line(0.f, -.45f, 0.f, .45f);
-            line(-.28f, .45f, .28f, .45f); break;
-        case 'P':
-            line(-.30f, .45f, -.30f, -.45f); line(-.30f, -.45f, .18f, -.45f);
-            line(.18f, -.45f, .36f, -.25f); line(.36f, -.25f, .18f, -.05f);
-            line(.18f, -.05f, -.30f, -.05f); break;
-        case 'L':
-            line(-.28f, -.45f, -.28f, .45f); line(-.28f, .45f, .32f, .45f); break;
-        case 'X':
-            line(-.32f, -.45f, .32f, .45f); line(.32f, -.45f, -.32f, .45f); break;
-        case 'Y':
-            line(-.34f, -.45f, 0.f, -.04f); line(.34f, -.45f, 0.f, -.04f);
-            line(0.f, -.04f, 0.f, .45f); break;
-        case 'G':
-            line(.30f, -.30f, .08f, -.45f); line(.08f, -.45f, -.28f, -.32f);
-            line(-.28f, -.32f, -.34f, .30f); line(-.34f, .30f, .08f, .45f);
-            line(.08f, .45f, .32f, .24f); line(.32f, .24f, .32f, .02f);
-            line(.32f, .02f, .04f, .02f); break;
-        case 'N':
-            line(-.30f, .45f, -.30f, -.45f); line(-.30f, -.45f, .30f, .45f);
-            line(.30f, .45f, .30f, -.45f); break;
-        case 'O':
-            line(-.26f, -.45f, .26f, -.45f); line(.26f, -.45f, .36f, .32f);
-            line(.36f, .32f, -.26f, .45f); line(-.26f, .45f, -.36f, -.32f);
-            line(-.36f, -.32f, -.26f, -.45f); break;
-        default: break;
-        }
-    };
-    auto digit = [&](int value)
-    {
-        const bool a = value != 1 && value != 4;
-        const bool b = value != 5 && value != 6;
-        const bool c = value != 2;
-        const bool d = value != 1 && value != 4 && value != 7;
-        const bool e = value == 2 || value == 6 || value == 8;
-        const bool f = value == 4 || value == 5 || value == 6 || value == 8 || value == 9;
-        const bool g = value != 0 && value != 1 && value != 7;
-        if (a) line(-.25f, -.42f, .25f, -.42f);
-        if (b) line(.25f, -.42f, .25f, 0.f);
-        if (c) line(.25f, 0.f, .25f, .42f);
-        if (d) line(-.25f, .42f, .25f, .42f);
-        if (e) line(-.25f, 0.f, -.25f, .42f);
-        if (f) line(-.25f, -.42f, -.25f, 0.f);
-        if (g) line(-.25f, 0.f, .25f, 0.f);
-    };
-    switch (action)
-    {
-    case AndroidTouchAction::Fire:
-        line(-.45f, 0.f, .45f, 0.f); line(0.f, -.45f, 0.f, .45f);
-        break;
-    case AndroidTouchAction::Aim:
-        line(-.45f, 0.f, -.16f, 0.f); line(.16f, 0.f, .45f, 0.f);
-        line(0.f, -.45f, 0.f, -.16f); line(0.f, .16f, 0.f, .45f);
-        break;
-    case AndroidTouchAction::Jump:
-        line(0.f, .45f, 0.f, -.45f); line(0.f, -.45f, -.28f, -.12f);
-        line(0.f, -.45f, .28f, -.12f);
-        break;
-    case AndroidTouchAction::Sprint:
-        letter('X');
-        break;
-    case AndroidTouchAction::Use:
-        letter('F');
-        break;
-    case AndroidTouchAction::Crouch:
-        line(.35f, -.4f, -.15f, -.4f); line(-.15f, -.4f, -.4f, 0.f);
-        line(-.4f, 0.f, -.15f, .4f); line(-.15f, .4f, .35f, .4f);
-        break;
-    case AndroidTouchAction::Reload:
-        letter('R');
-        break;
-    case AndroidTouchAction::NextAmmo:
-        letter('Y');
-        break;
-    case AndroidTouchAction::Drop:
-        letter('G');
-        break;
-    case AndroidTouchAction::Inventory:
-        letter('I');
-        break;
-    case AndroidTouchAction::Pda:
-        letter('P');
-        break;
-    case AndroidTouchAction::Flashlight:
-        letter('L');
-        break;
-    case AndroidTouchAction::NightVision:
-        letter('N');
-        break;
-    case AndroidTouchAction::Detector:
-        letter('O');
-        break;
-    case AndroidTouchAction::Slot1: digit(1); break;
-    case AndroidTouchAction::Slot2: digit(2); break;
-    case AndroidTouchAction::Slot3: digit(3); break;
-    case AndroidTouchAction::Slot4: digit(4); break;
-    case AndroidTouchAction::Slot5: digit(5); break;
-    case AndroidTouchAction::Slot6: digit(6); break;
-        break;
-    case AndroidTouchAction::Pause:
-        line(-.18f, -.45f, -.18f, .45f); line(.18f, -.45f, .18f, .45f);
-        break;
-    default: break;
-    }
 }
 
 // Particle GPU geometry is the next renderer subsystem; retain the real
@@ -1177,6 +1026,10 @@ void AndroidVulkanRenderDevice::level_Load(IReader* level)
                 // compiled visuals reverse their effective winding after
                 // transforms, so that pipeline is deliberately two-sided.
                 draw.materialFlags = 32u;
+                if (vertexBuffers[vertexBuffer].vertexLighting)
+                    draw.materialFlags |= 256u;
+                if (ShadowOfChernobylMode)
+                    draw.materialFlags |= 512u;
                 if (hasHeader)
                 {
                     draw.boundsCenter.set(header.bs.c);
@@ -1342,7 +1195,7 @@ void AndroidVulkanRenderDevice::level_Load(IReader* level)
     reportPhase("mesh upload");
     LoadLevelDetails();
     reportPhase("level details");
-    AndroidTouchControlsSetGameplayActive(true);
+
 }
 
 void AndroidVulkanRenderDevice::level_Unload()
@@ -1679,8 +1532,12 @@ void AndroidVulkanRenderDevice::SubmitSky()
     }
     Fmatrix model, projection;
     model.rotateY(env.CurrentEnv.sky_rotation);
-    model.translate_over(Device.vCameraPosition);
-    projection.mul(Device.mFullTransform, model);
+    // Keep the sky at the camera origin without subtracting large translations.
+    Fmatrix view = Device.mView;
+    view.c.set(0.f, 0.f, 0.f);
+    Fmatrix skyView;
+    skyView.mul(view, model);
+    projection.mul(Device.mProject, skyView);
     const auto& tint = env.CurrentEnv.sky_color;
     const float color[9] = {tint.x,0,0, 0,tint.y,0, 0,0,tint.z};
     renderer.SubmitWorldMesh(skyMesh, 0, 36, 0, &projection._11, color,
@@ -1772,8 +1629,8 @@ void AndroidVulkanRenderDevice::BeforeWorldRender()
 {
     if (!g_pGamePersistent)
         return;
-    const Fvector3& sky = g_pGamePersistent->Environment().CurrentEnv.sky_color;
-    renderer.SetWorldClearColor(sky.x, sky.y, sky.z);
+    const Fvector3& fog = g_pGamePersistent->Environment().CurrentEnv.fog_color;
+    renderer.SetWorldClearColor(fog.x, fog.y, fog.z);
     const auto& environment = g_pGamePersistent->Environment().CurrentEnv;
     renderer.SetWorldFog(&environment.fog_color.x, environment.fog_near, environment.fog_far);
     renderer.SetWorldLighting(&environment.ambient.x, &environment.hemi_color.x,
@@ -1962,7 +1819,7 @@ void AndroidVulkanRenderDevice::End()
     const float elapsedSeconds = frequency == 0 ? 0.0f : static_cast<float>(
         static_cast<double>(SDL_GetPerformanceCounter() - frameLoopStart) / static_cast<double>(frequency));
     ++frameIndex;
-    SubmitTouchControls();
+
     failed = !renderer.DrawFrame(frameIndex, elapsedSeconds);
     if (failed || !frequency)
         return;
@@ -1991,49 +1848,6 @@ void AndroidVulkanRenderDevice::End()
         }
     }
     previousPresent = now;
-}
-
-void AndroidVulkanRenderDevice::SubmitTouchControls()
-{
-    AndroidTouchControlsSnapshot controls{};
-    if (!AndroidTouchControlsGetSnapshot(controls))
-        return;
-
-    std::uint32_t width = 0;
-    std::uint32_t height = 0;
-    renderer.GetSurfaceSize(width, height);
-    if (width == 0 || height == 0)
-        return;
-    const float scale = static_cast<float>(std::min(width, height));
-
-    std::vector<AndroidVulkanUiVertex> fill;
-    std::vector<AndroidVulkanUiVertex> lines;
-    const float stickX = controls.stickX * width;
-    const float stickY = controls.stickY * height;
-    const float stickRadius = controls.stickRadius * scale;
-    AppendCircle(fill, stickX, stickY, stickRadius, 0x30283838u, true);
-    AppendCircle(lines, stickX, stickY, stickRadius, 0xA0D8E0E0u, false);
-    const float knobX = controls.knobX * width;
-    const float knobY = controls.knobY * height;
-    AppendCircle(fill, knobX, knobY, stickRadius * .42f, 0x7048A8B8u, true);
-    AppendCircle(lines, knobX, knobY, stickRadius * .42f, 0xD0E8FFFFu, false);
-
-    for (const auto& button : controls.buttons)
-    {
-        const float x = button.x * width;
-        const float y = button.y * height;
-        const float radius = button.radius * scale;
-        const std::uint32_t fillColor = button.pressed ? 0xA078B8C8u : 0x40303838u;
-        AppendCircle(fill, x, y, radius, fillColor, true);
-        AppendCircle(lines, x, y, radius, button.pressed ? 0xFFF4FFFFu : 0xB0D8E0E0u, false);
-        AppendTouchGlyph(lines, button.action, x, y, radius,
-            button.pressed ? 0xFFFFFFFFu : 0xD0E8F0F0u);
-    }
-
-    if (!fill.empty())
-        SubmitUiBatch(fill.data(), fill.size(), AndroidVulkanUiPrimitive::TriangleList, {}, 0);
-    if (!lines.empty())
-        SubmitUiBatch(lines.data(), lines.size(), AndroidVulkanUiPrimitive::LineList, {}, 0);
 }
 
 void AndroidVulkanRenderDevice::ClearTarget() {}

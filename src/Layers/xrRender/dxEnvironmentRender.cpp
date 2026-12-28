@@ -254,7 +254,9 @@ void dxEnvironmentRender::RenderSky(CEnvironment& env)
 #if defined(USE_DX11)
     RCache.set_Textures(&sky_r_textures);
 #elif defined(USE_OGL)
+#if !defined(XR_PLATFORM_ANDROID)
     if (HW.Caps.geometry.bVTF)
+#endif
         RCache.set_Textures(&sky_r_textures);
 #else
 #   error No graphics API selected or enabled!

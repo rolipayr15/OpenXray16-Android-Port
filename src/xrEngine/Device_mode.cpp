@@ -125,6 +125,18 @@ void CRenderDevice::UpdateWindowProps()
     ZoneScoped;
 
 #ifdef __ANDROID__
+    // Vulkan Create/Reset already selected the actual swapchain dimensions.
+    // Do not overwrite HUD/minimap coordinates with the physical display mode.
+    if (b_is_Ready && m_sdlWnd && (SDL_GetWindowFlags(m_sdlWnd) & SDL_WINDOW_VULKAN) && dwWidth && dwHeight)
+    {
+        UpdateWindowRects();
+        psDeviceMode.Width = dwWidth;
+        psDeviceMode.Height = dwHeight;
+        ImGui::GetIO().DisplaySize = ImVec2(float(dwWidth), float(dwHeight));
+        ImGui::GetIO().DisplayFramebufferScale = ImVec2(1.f, 1.f);
+        Msg("* Android Vulkan UI extent: %ux%u", dwWidth, dwHeight);
+        return;
+    }
     if (m_sdlWnd && (SDL_GetWindowFlags(m_sdlWnd) & SDL_WINDOW_OPENGL))
     {
         UpdateWindowRects();

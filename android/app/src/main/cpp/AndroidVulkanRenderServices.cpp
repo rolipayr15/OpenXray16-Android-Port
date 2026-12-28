@@ -650,65 +650,98 @@ public:
 
 class BootstrapImGuiRender final : public IImGuiRender
 {
-public:
-    void Copy(IImGuiRender&) override {}
-    void Frame() override
+    AndroidVulkanRenderDevice* device;
+    std::vector<AndroidVulkanUiVertex> vertices;
+    unsigned generation{};
+
+    void ProcessTextureRequests(ImVector<ImTextureData*>& textures)
     {
-        ProcessTextureRequests(ImGui::GetPlatformIO().Textures);
+        if (!device)
+            return;
+        for (ImTextureData* tex : textures)
+        {
+            if (tex->Status == ImTextureStatus_WantDestroy)
+            {
+                tex->SetTexID(ImTextureID_Invalid);
+                tex->SetStatus(ImTextureStatus_Destroyed);
+                continue;
+            }
+            if (tex->Status != ImTextureStatus_WantCreate && tex->Status != ImTextureStatus_WantUpdates)
+                continue;
+            if (!tex->Pixels || tex->BytesPerPixel != 4)
+                continue;
+            if (tex->Status == ImTextureStatus_WantCreate)
+            {
+                const auto name = std::string("__imgui_atlas_") + std::to_string(++generation);
+                auto id = device->CreateUiTexture(name.c_str(), tex->Width, tex->Height,
+                    tex->Pixels, tex->GetSizeInBytes());
+                if (!id)
+                    continue;
+                tex->SetTexID(id);
+            }
+            else if (!device->UpdateUiTexture(tex->GetTexID(), tex->Pixels, tex->GetSizeInBytes()))
+                continue;
+            tex->SetStatus(ImTextureStatus_OK);
+        }
     }
-    void Render(ImDrawData* drawData) override
+
+public:
+    explicit BootstrapImGuiRender(AndroidVulkanRenderDevice* target) : device(target) {}
+    void Copy(IImGuiRender&) override {}
+    void Frame() override {}
+    void Render(ImDrawData* data) override
     {
-        if (drawData && drawData->Textures)
-            ProcessTextureRequests(*drawData->Textures);
+        if (!data || !device || data->DisplaySize.x <= 0 || data->DisplaySize.y <= 0)
+            return;
+        if (data->Textures)
+            ProcessTextureRequests(*data->Textures);
+        const float sx = Device.dwWidth / data->DisplaySize.x;
+        const float sy = Device.dwHeight / data->DisplaySize.y;
+        for (const auto* list : data->CmdLists)
+            for (const auto& cmd : list->CmdBuffer)
+            {
+                if (cmd.UserCallback || !cmd.ElemCount || cmd.GetTexID() == ImTextureID_Invalid)
+                    continue;
+                const auto& clip = cmd.ClipRect;
+                int left = std::max(0, int((clip.x - data->DisplayPos.x) * sx));
+                int top = std::max(0, int((clip.y - data->DisplayPos.y) * sy));
+                int right = std::min(int(Device.dwWidth), int((clip.z - data->DisplayPos.x) * sx));
+                int bottom = std::min(int(Device.dwHeight), int((clip.w - data->DisplayPos.y) * sy));
+                if (right <= left || bottom <= top)
+                    continue;
+                vertices.clear();
+                vertices.reserve(cmd.ElemCount);
+                for (unsigned i = 0; i < cmd.ElemCount; ++i)
+                {
+                    const auto& v = list->VtxBuffer[cmd.VtxOffset + list->IdxBuffer[cmd.IdxOffset + i]];
+                    const unsigned color = (v.col & 0xff00ff00u) |
+                        (((v.col >> IM_COL32_R_SHIFT) & 255u) << 16) | ((v.col >> IM_COL32_B_SHIFT) & 255u);
+                    vertices.push_back({(v.pos.x - data->DisplayPos.x) * sx,
+                        (v.pos.y - data->DisplayPos.y) * sy, 0.f, color, v.uv.x, v.uv.y});
+                }
+                device->SubmitUiBatch(vertices.data(), vertices.size(), AndroidVulkanUiPrimitive::TriangleList,
+                    {true, left, top, unsigned(right-left), unsigned(bottom-top)}, cmd.GetTexID());
+            }
     }
     void OnDeviceCreate(ImGuiContext* context) override
     {
         ImGui::SetCurrentContext(context);
-        ImGuiIO& io = ImGui::GetIO();
-        io.BackendRendererName = "OpenXRay Android Vulkan bootstrap";
+        auto& io = ImGui::GetIO();
+        io.BackendRendererName = "OpenXRay Android Vulkan";
         io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
     }
     void OnDeviceDestroy() override
     {
-        ImGuiIO& io = ImGui::GetIO();
-        for (ImTextureData* texture : ImGui::GetPlatformIO().Textures)
+        for (auto* tex : ImGui::GetPlatformIO().Textures)
         {
-            if (texture->GetTexID() == BootstrapTextureId)
-                texture->SetStatus(ImTextureStatus_WantDestroy);
+            tex->SetTexID(ImTextureID_Invalid);
+            tex->SetStatus(ImTextureStatus_Destroyed);
         }
-        ProcessTextureRequests(ImGui::GetPlatformIO().Textures);
-        io.BackendRendererName = nullptr;
-        io.BackendFlags &= ~ImGuiBackendFlags_RendererHasTextures;
+        ImGui::GetIO().BackendFlags &= ~ImGuiBackendFlags_RendererHasTextures;
+        ImGui::GetIO().BackendRendererName = nullptr;
     }
     void OnDeviceResetBegin() override {}
     void OnDeviceResetEnd() override {}
-
-private:
-    static constexpr ImTextureID BootstrapTextureId = static_cast<ImTextureID>(1);
-
-    static void ProcessTextureRequests(ImVector<ImTextureData*>& textures)
-    {
-        // Stage 6 deliberately discards ImGui draw data. Keep the ImGui 1.92
-        // dynamic-atlas lifecycle valid without creating GPU resources; the
-        // dummy ID is never dereferenced by this bootstrap renderer.
-        for (ImTextureData* texture : textures)
-        {
-            if (texture->Status == ImTextureStatus_WantCreate)
-            {
-                texture->SetTexID(BootstrapTextureId);
-                texture->SetStatus(ImTextureStatus_OK);
-            }
-            else if (texture->Status == ImTextureStatus_WantUpdates)
-            {
-                texture->SetStatus(ImTextureStatus_OK);
-            }
-            else if (texture->Status == ImTextureStatus_WantDestroy)
-            {
-                texture->SetTexID(ImTextureID_Invalid);
-                texture->SetStatus(ImTextureStatus_Destroyed);
-            }
-        }
-    }
 };
 
 class BootstrapThunderboltRender final : public IThunderboltRender
@@ -787,7 +820,8 @@ public:
     IMPLEMENT_FACTORY_OBJECT(EnvDescriptorRender, BootstrapEnvDescriptorRender)
     IMPLEMENT_FACTORY_OBJECT(RainRender, BootstrapRainRender)
     IMPLEMENT_FACTORY_OBJECT(LensFlareRender, BootstrapLensFlareRender)
-    IMPLEMENT_FACTORY_OBJECT(ImGuiRender, BootstrapImGuiRender)
+    IImGuiRender* CreateImGuiRender() override { return xr_new<BootstrapImGuiRender>(device); }
+    void DestroyImGuiRender(IImGuiRender* object) override { xr_delete(object); }
     IMPLEMENT_FACTORY_OBJECT(ThunderboltRender, BootstrapThunderboltRender)
     IMPLEMENT_FACTORY_OBJECT(ThunderboltDescRender, BootstrapThunderboltDescRender)
     IMPLEMENT_FACTORY_OBJECT(FlareRender, BootstrapFlareRender)

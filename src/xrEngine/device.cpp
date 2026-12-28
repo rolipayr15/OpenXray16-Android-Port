@@ -229,10 +229,8 @@ static void UpdateViewports()
 #include "AndroidTouchControls.hpp"
 namespace
 {
-void DrawGlesTouchControls()
+void DrawAndroidTouchControls()
 {
-    if (GEnv.Render->GetBackendAPI() != IRender::BackendAPI::OpenGL)
-        return;
     AndroidTouchControlsSetGameplayActive(g_pGameLevel && g_pGameLevel->bReady);
     AndroidTouchControlsSnapshot controls{};
     if (!AndroidTouchControlsGetSnapshot(controls))
@@ -263,8 +261,11 @@ void DrawGlesTouchControls()
         overlay->AddCircleFilled(center, button.radius * scale, button.pressed ? active : fill);
         overlay->AddCircle(center, button.radius * scale, edge);
         const char* label = labels[static_cast<size_t>(button.action)];
-        const auto size = ImGui::CalcTextSize(label);
-        overlay->AddText(ImVec2(center.x - size.x * .5f, center.y - size.y * .5f), IM_COL32_WHITE, label);
+        const float fontSize = std::max(12.f, scale * .022f);
+        auto* font = ImGui::GetFont();
+        const auto size = font->CalcTextSizeA(fontSize, FLT_MAX, 0.f, label);
+        overlay->AddText(font, fontSize, ImVec2(center.x - size.x * .5f, center.y - size.y * .5f),
+            IM_COL32_WHITE, label);
     }
 }
 SDL_TimerID frameWatchTimer{};
@@ -572,7 +573,7 @@ void CRenderDevice::FrameMove()
     stats.EngineTotal.FrameEnd();
 
 #ifdef XR_PLATFORM_ANDROID
-    DrawGlesTouchControls();
+    DrawAndroidTouchControls();
 #endif
     ImGui::EndFrame();
 }

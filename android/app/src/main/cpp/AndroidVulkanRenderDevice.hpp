@@ -195,7 +195,7 @@ private:
     void LoadLevelDetails();
     void UpdateLevelDetails();
     void ClearLevelDetails();
-    void SubmitTouchControls();
+
 
     AndroidVulkanRenderer renderer;
     AndroidRenderModelPool* modelPool{};

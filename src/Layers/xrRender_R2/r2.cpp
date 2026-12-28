@@ -345,7 +345,11 @@ void CRender::create()
     else if (strstr(Core.Params, "-smap8192"))
         o.smapsize = 8192;
     else
+#if defined(XR_PLATFORM_ANDROID) && defined(USE_OGL)
+        o.smapsize = std::min<u32>(ps_r2_smapsize, 1536u);
+#else
         o.smapsize = ps_r2_smapsize;
+#endif
 
     // gloss
     cpcstr g = strstr(Core.Params, "-gloss ");

@@ -740,7 +740,16 @@ half 	shadow_high 	(float4 tc)			// jittered sampling
 
 float shadow( float4 tc ) 
 {
-#ifdef USE_ULTRA_SHADOWS
+#ifdef GL_ES
+    // Don't extend the edge of a shadow map outside its light projection.
+    if (tc.w <= 0.0)
+        return 1.0;
+    float3 projected = tc.xyz / tc.w;
+    if (any(lessThan(projected, float3(0.0))) || any(greaterThan(projected, float3(1.0))))
+        return 1.0;
+    tc.z -= tc.w * (0.12 / float(SMAP_size));
+    return shadow_hw(tc);
+#elif defined(USE_ULTRA_SHADOWS)
 #	ifdef SM_MINMAX
 		return modify_light( shadow_hw_hq( tc ) ); 
 #	else

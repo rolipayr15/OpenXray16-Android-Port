@@ -1982,6 +1982,15 @@ private:
                 result = vkCreateGraphicsPipelines(device, pipelineCache, 1,
                     &worldPipelineInfo, nullptr, &worldTwoSidedPipeline);
             }
+            if (result == VK_SUCCESS)
+            {
+                // Sky is submitted first. Far-plane rounding must never reject
+                // a sky fragment or leave depth values in front of the world.
+                depthState.depthTestEnable = VK_FALSE;
+                depthState.depthWriteEnable = VK_FALSE;
+                result = vkCreateGraphicsPipelines(device, pipelineCache, 1,
+                    &worldPipelineInfo, nullptr, &skyPipeline);
+            }
         }
         vkDestroyShaderModule(device, worldFragmentShader, nullptr);
         vkDestroyShaderModule(device, worldVertexShader, nullptr);
@@ -2114,7 +2123,8 @@ private:
                     const WorldGpuMesh& mesh = worldMeshes[static_cast<std::size_t>(draw.mesh - 1)];
                     if (!mesh.alive)
                         continue;
-                    const VkPipeline desiredPipeline = (draw.materialFlags & 16u) != 0u ?
+                    const VkPipeline desiredPipeline = (draw.materialFlags & 128u) != 0u ? skyPipeline :
+                        (draw.materialFlags & 16u) != 0u ?
                         worldTwoSidedPipeline : ((draw.materialFlags & 32u) != 0u ?
                             worldClockwisePipeline : worldPipeline);
                     if (boundPipeline != desiredPipeline)
@@ -2422,6 +2432,8 @@ private:
                 vkDestroyPipeline(device, worldPipeline, nullptr);
             if (worldClockwisePipeline != VK_NULL_HANDLE)
                 vkDestroyPipeline(device, worldClockwisePipeline, nullptr);
+            if (skyPipeline != VK_NULL_HANDLE)
+                vkDestroyPipeline(device, skyPipeline, nullptr);
             if (worldTwoSidedPipeline != VK_NULL_HANDLE)
                 vkDestroyPipeline(device, worldTwoSidedPipeline, nullptr);
         }
@@ -2496,6 +2508,7 @@ private:
             pipeline = VK_NULL_HANDLE;
         worldPipeline = VK_NULL_HANDLE;
         worldClockwisePipeline = VK_NULL_HANDLE;
+        skyPipeline = VK_NULL_HANDLE;
         worldTwoSidedPipeline = VK_NULL_HANDLE;
         worldPipelineLayout = VK_NULL_HANDLE;
         worldMeshes.clear();
@@ -2559,6 +2572,7 @@ private:
     VkPipelineLayout worldPipelineLayout = VK_NULL_HANDLE;
     VkPipeline worldPipeline = VK_NULL_HANDLE;
     VkPipeline worldClockwisePipeline = VK_NULL_HANDLE;
+    VkPipeline skyPipeline = VK_NULL_HANDLE;
     VkPipeline worldTwoSidedPipeline = VK_NULL_HANDLE;
     VkFormat depthFormat = VK_FORMAT_UNDEFINED;
     VkImage depthImage = VK_NULL_HANDLE;

@@ -19,7 +19,7 @@ void CALLBACK OnDebugCallback(GLenum /*source*/, GLenum /*type*/, GLuint id, GLe
     const GLchar* message, const void* /*userParam*/)
 {
 #ifdef __ANDROID__
-    if (severity == GL_DEBUG_SEVERITY_LOW && strstr(message, "Submission has been flushed"))
+    if (strstr(message, "Submission has been flushed"))
         return;
 #endif
     if (severity != GL_DEBUG_SEVERITY_NOTIFICATION)
@@ -291,6 +291,17 @@ void CHW::Present()
 
     SDL_GL_SwapWindow(m_window);
 #ifdef XR_PLATFORM_ANDROID
+    static Uint32 intervalStart = SDL_GetTicks();
+    static unsigned frameCount = 0;
+    if (++frameCount == 120)
+    {
+        const Uint32 now = SDL_GetTicks();
+        const Uint32 elapsed = now - intervalStart;
+        if (elapsed)
+            Msg("* GLES present: 120 frames %.2f fps", 120000.f / elapsed);
+        frameCount = 0;
+        intervalStart = now;
+    }
     static bool firstSwap = true;
     if (firstSwap)
     {

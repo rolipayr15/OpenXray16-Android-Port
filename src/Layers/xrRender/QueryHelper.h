@@ -66,31 +66,42 @@ IC HRESULT CreateQuery(GLuint* pQuery, D3D_QUERY type)
 
 IC HRESULT GetData(GLuint query, void* pData, u32 DataSize)
 {
-    if (DataSize == sizeof(GLint64))
-    {
 #if defined(XR_PLATFORM_ANDROID)
-        // Occlusion results are sample counts; GLES only reads them as uint.
-        GLuint result = 0;
-        CHK_GL(glGetQueryObjectuiv(query, GL_QUERY_RESULT, &result));
-        *static_cast<GLint64*>(pData) = result;
+    // ES reports visibility, not a fragment count. Avoid synchronously
+    // draining the GPU. Treat pending tests conservatively as visible.
+    GLuint available = 0, visible = 1;
+    CHK_GL(glGetQueryObjectuiv(query, GL_QUERY_RESULT_AVAILABLE, &available));
+    if (available)
+        CHK_GL(glGetQueryObjectuiv(query, GL_QUERY_RESULT, &visible));
+    const u32 count = visible ? 0xffffffffu : 0u;
+    if (DataSize == sizeof(GLint64))
+        *static_cast<GLuint64*>(pData) = count;
+    else
+        *static_cast<GLuint*>(pData) = count;
 #else
+    if (DataSize == sizeof(GLint64))
         CHK_GL(glGetQueryObjecti64v(query, GL_QUERY_RESULT, (GLint64*)pData));
-#endif
-    }
     else
         CHK_GL(glGetQueryObjectiv(query, GL_QUERY_RESULT, (GLint*)pData));
+#endif
     return S_OK;
 }
 
+#if defined(XR_PLATFORM_ANDROID)
+constexpr GLenum OcclusionTarget = GL_ANY_SAMPLES_PASSED;
+#else
+constexpr GLenum OcclusionTarget = GL_SAMPLES_PASSED;
+#endif
+
 IC HRESULT BeginQuery(GLuint query)
 {
-    CHK_GL(glBeginQuery(GL_SAMPLES_PASSED, query));
+    CHK_GL(glBeginQuery(OcclusionTarget, query));
     return S_OK;
 }
 
 IC HRESULT EndQuery(GLuint query)
 {
-    CHK_GL(glEndQuery(GL_SAMPLES_PASSED));
+    CHK_GL(glEndQuery(OcclusionTarget));
     return S_OK;
 }
 

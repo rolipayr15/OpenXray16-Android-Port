@@ -53,11 +53,19 @@ void main()
     if ((constants.materialFlags & 1u) != 0u)
     {
         vec4 lightmap = texture(lightmapTexture, vertexLightmapTexcoord);
-        float hemiOcclusion = (constants.materialFlags & 2u) != 0u ?
-            texture(hemiTexture, vertexLightmapTexcoord).a : 1.0;
+        // X-Ray's second lightmap stores baked directional and sky occlusion.
+        float sunVisibility = lightmap.a;
+        float hemiOcclusion = 1.0;
+        if ((constants.materialFlags & 2u) != 0u)
+        {
+            vec4 mask = texture(hemiTexture, vertexLightmapTexcoord);
+            bool shoc = (constants.materialFlags & 512u) != 0u;
+            sunVisibility = shoc ? mask.a : mask.g;
+            hemiOcclusion = shoc ? dot(mask.rgb, vec3(1.0 / 3.0)) : mask.a;
+        }
         vec3 sunDirection = normalize(vec3(ambientAndSunDirectionX.a,
             hemiAndSunDirectionY.a, sunColorAndDirectionZ.a));
-        float sunAmount = max(dot(n, -sunDirection), 0.0) * lightmap.a;
+        float sunAmount = max(dot(n, -sunDirection), 0.0) * sunVisibility;
         vec3 lighting = ambientAndSunDirectionX.rgb + lightmap.rgb +
             hemiAndSunDirectionY.rgb * hemiOcclusion +
             sunColorAndDirectionZ.rgb * sunAmount;
@@ -69,6 +77,11 @@ void main()
             hemiAndSunDirectionY.a, sunColorAndDirectionZ.a));
         float sunAmount = max(dot(n, -sunDirection), 0.0);
         float hemiAmount = 0.35 + 0.65 * max(n.y, 0.0);
+        if ((constants.materialFlags & 256u) != 0u)
+        {
+            sunAmount *= vertexLightmapTexcoord.x;
+            hemiAmount *= vertexLightmapTexcoord.y;
+        }
         vec3 lighting = ambientAndSunDirectionX.rgb +
             hemiAndSunDirectionY.rgb * hemiAmount +
             sunColorAndDirectionZ.rgb * sunAmount;
