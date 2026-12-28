@@ -55,6 +55,12 @@ public:
     struct CSoundCollection : public CRandom32
     {
         xr_vector<ref_sound*> m_sounds;
+#ifdef __ANDROID__
+        xr_vector<shared_str> m_names;
+        ESoundTypes m_type;
+#endif
+        void register_sound(ESoundTypes type, LPCSTR name);
+        const ref_sound& resolve(u32 index);
         u32 m_last_sound_id;
 
         CSoundCollection(const CSoundCollectionParams& params);

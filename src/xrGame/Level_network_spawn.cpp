@@ -1,6 +1,9 @@
 #include "pch_script.h"
 #include "xrServer_Objects_ALife_All.h"
 #include "Level.h"
+#ifdef __ANDROID__
+#include <chrono>
+#endif
 #include "game_cl_base.h"
 #include "NET_Queue.h"
 #include "ai_space.h"
@@ -102,11 +105,26 @@ void CLevel::g_sv_Spawn(CSE_Abstract* E)
 
     // Client spawn
     //	T.Start		();
+#ifdef __ANDROID__
+    const auto startSpawn = std::chrono::steady_clock::now();
+#endif
     IGameObject* O = Objects.Create(E->s_name.c_str());
 // Msg				("--spawn--CREATE: %f ms",1000.f*T.GetAsync());
 
 //	T.Start		();
-    if (0 == O || (!O->net_Spawn(E)))
+    if (!O)
+    {
+        Msg("! Cannot create entity '%s'", E->s_name.c_str());
+        return;
+    }
+    const bool spawned = O->net_Spawn(E);
+#ifdef __ANDROID__
+    const auto spawnMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - startSpawn).count();
+    if (spawnMs >= 50)
+        Msg("Slow spawn %s id=%u took %lld ms", E->s_name.c_str(), unsigned(E->ID), (long long)spawnMs);
+#endif
+    if (!spawned)
     {
         O->net_Destroy();
         if (!GEnv.isDedicatedServer)

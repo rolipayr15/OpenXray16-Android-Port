@@ -31,6 +31,7 @@ public:
     explicit AndroidVulkanRenderDevice(const char* appFilesPath);
     ~AndroidVulkanRenderDevice() override;
 
+    void ReleaseModelPool();
     bool HasFailed() const { return failed; }
     AndroidVulkanUiTexture CreateUiTexture(const char* name, std::uint32_t width,
         std::uint32_t height, const std::uint8_t* rgbaPixels, std::size_t byteCount);

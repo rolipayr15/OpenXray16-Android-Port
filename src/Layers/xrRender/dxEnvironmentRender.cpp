@@ -383,7 +383,12 @@ void dxEnvironmentRender::OnDeviceCreate()
     }
 
     const bool r2 = RImplementation.GenerationIsR2OrHigher();
+#if defined(XR_PLATFORM_ANDROID)
+    // GLES sky2 uses weather colors directly. Clouds still use exposure.
+    tonemap_tstage_2sky = u32(-1);
+#else
     tonemap_tstage_2sky = sh_2sky->E[0]->passes[0]->T->find_texture_stage(r2_RT_luminance_cur, r2);
+#endif
     tonemap_tstage_clouds = clouds_sh->E[0]->passes[0]->T->find_texture_stage(r2_RT_luminance_cur, r2);
 }
 

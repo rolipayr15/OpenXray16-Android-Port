@@ -615,6 +615,11 @@ AndroidVulkanRenderDevice::~AndroidVulkanRenderDevice()
 {
     Destroy();
     DestroyAndroidTextureDetailManager(textureDetails);
+    ReleaseModelPool();
+}
+
+void AndroidVulkanRenderDevice::ReleaseModelPool()
+{
     DestroyAndroidRenderModelPool(modelPool);
 }
 
@@ -1350,12 +1355,12 @@ void AndroidVulkanRenderDevice::glow_destroy(IRender_Glow* glow)
 }
 IRenderVisual* AndroidVulkanRenderDevice::model_CreateParticles(pcstr name)
 {
-    __android_log_print(ANDROID_LOG_INFO, LogTag,
-        "Android bootstrap particle visual created: %s", name ? name : "<null>");
     return xr_new<AndroidBootstrapParticleVisual>(name);
 }
 IRenderVisual* AndroidVulkanRenderDevice::model_Create(pcstr name, IReader* data)
 {
+    if (!modelPool)
+        modelPool = CreateAndroidRenderModelPool();
     IRenderVisual* visual = AndroidModelCreate(modelPool, name, data);
     if (visual)
     {

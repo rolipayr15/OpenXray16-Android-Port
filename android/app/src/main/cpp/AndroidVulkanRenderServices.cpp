@@ -1116,7 +1116,7 @@ struct AndroidVulkanRenderServices::Implementation
 #ifdef DEBUG
     BootstrapDebugRender debug;
 #endif
-    bool attached{};
+    AndroidVulkanRenderDevice* attached{};
 };
 
 AndroidVulkanRenderServices::AndroidVulkanRenderServices() : implementation(std::make_unique<Implementation>()) {}
@@ -1135,7 +1135,7 @@ void AndroidVulkanRenderServices::Attach(AndroidVulkanRenderDevice& renderDevice
 #ifdef DEBUG
     GEnv.DRender = &implementation->debug;
 #endif
-    implementation->attached = true;
+    implementation->attached = &renderDevice;
     __android_log_write(ANDROID_LOG_INFO, LogTag, "Android Vulkan bootstrap render services attached to GEnv");
 }
 
@@ -1144,6 +1144,8 @@ void AndroidVulkanRenderServices::Detach()
     if (!implementation || !implementation->attached)
         return;
 
+    // Model hierarchy destructors need the live renderer to release their children.
+    implementation->attached->ReleaseModelPool();
     GEnv.Render = nullptr;
     GEnv.RenderFactory = nullptr;
     GEnv.UIRender = nullptr;
@@ -1152,5 +1154,5 @@ void AndroidVulkanRenderServices::Detach()
     implementation->factory.Attach(nullptr);
     implementation->ui.Attach(nullptr);
     ClearUiTextureCache();
-    implementation->attached = false;
+    implementation->attached = nullptr;
 }

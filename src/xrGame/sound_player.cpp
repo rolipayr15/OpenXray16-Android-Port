@@ -234,6 +234,29 @@ IC Fvector CSoundPlayer::compute_sound_point(const CSoundSingle& sound)
     return (l_tMatrix.c);
 }
 
+void CSoundPlayer::CSoundCollection::register_sound(ESoundTypes type, LPCSTR name)
+{
+#ifdef __ANDROID__
+    // Index variants at spawn. Open Vorbis streams only for selected lines.
+    m_type = type;
+    m_names.emplace_back(name);
+    m_sounds.push_back(xr_new<ref_sound>());
+#else
+    if (auto* sound = add(type, name))
+        m_sounds.push_back(sound);
+#endif
+}
+
+const ref_sound& CSoundPlayer::CSoundCollection::resolve(u32 index)
+{
+    auto& sound = *m_sounds[index];
+#ifdef __ANDROID__
+    if (!sound._handle())
+        sound.create(m_names[index].c_str(), st_Effect, m_type);
+#endif
+    return sound;
+}
+
 CSoundPlayer::CSoundCollection::CSoundCollection(const CSoundCollectionParams& params)
     : m_last_sound_id(u32(-1))
 {
@@ -247,9 +270,7 @@ CSoundPlayer::CSoundCollection::CSoundCollection(const CSoundCollectionParams& p
         strconcat(sizeof(s), S, params.m_sound_player_prefix.c_str(), temp);
         if (FS.exist(fn, "$game_sounds$", S, ".ogg"))
         {
-            ref_sound* temp = add(params.m_type, S);
-            if (temp)
-                m_sounds.push_back(temp);
+            register_sound(params.m_type, S);
         }
         for (u32 i = 0; i < params.m_max_count; ++i)
         {
@@ -257,9 +278,7 @@ CSoundPlayer::CSoundCollection::CSoundCollection(const CSoundCollectionParams& p
             xr_sprintf(name, "%s%d", S, i);
             if (FS.exist(fn, "$game_sounds$", name, ".ogg"))
             {
-                ref_sound* temp = add(params.m_type, name);
-                if (temp)
-                    m_sounds.push_back(temp);
+                register_sound(params.m_type, name);
             }
         }
     }
@@ -290,13 +309,13 @@ const ref_sound& CSoundPlayer::CSoundCollection::random(u32 id)
     if (id != u32(-1) && id < m_sounds.size())
     {
         m_last_sound_id = id;
-        return (*m_sounds[id]);
+        return resolve(id);
     }
 
     if (m_sounds.size() <= 2)
     {
         m_last_sound_id = CRandom32::random(m_sounds.size());
-        return (*m_sounds[m_last_sound_id]);
+        return resolve(m_last_sound_id);
     }
 
     u32 result;
@@ -306,5 +325,5 @@ const ref_sound& CSoundPlayer::CSoundCollection::random(u32 id)
     } while (result == m_last_sound_id);
 
     m_last_sound_id = result;
-    return *m_sounds[result];
+    return resolve(result);
 }

@@ -118,6 +118,10 @@ TEMPLATE_SPECIALIZATION
 void CSXML_IdToIndex::InitInternal(bool crashOnFail /*= true*/, bool ignoreMissingEndTagError /*= false*/)
 {
     VERIFY(!m_pItemDataVector);
+#ifdef __ANDROID__
+    // Settings may have been recreated by an SDL restart in this process.
+    file_str = nullptr;
+#endif
     T_INIT::InitXmlIdToIndex();
 
     m_pItemDataVector = xr_new<T_VECTOR>();

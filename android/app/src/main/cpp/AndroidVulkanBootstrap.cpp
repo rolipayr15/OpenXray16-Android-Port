@@ -655,9 +655,17 @@ public:
         if (!hasLiveMesh)
             return;
 
-        // A detail rebuild used to wait for the entire GPU once per detail
-        // model (up to 21 waits). One wait protects every resource in the batch.
-        vkDeviceWaitIdle(device);
+        // Mesh buffers are only referenced by the single outstanding graphics submission.
+        if (frameInFlight)
+        {
+            const VkResult result = vkWaitForFences(device, 1, &frameFence, VK_TRUE, UINT64_MAX);
+            if (result != VK_SUCCESS)
+            {
+                LogVulkanError("vkWaitForFences(mesh)", result);
+                return;
+            }
+            frameInFlight = false;
+        }
         for (std::size_t i = 0; i < handleCount; ++i)
         {
             const AndroidVulkanWorldMesh handle = handles[i];
