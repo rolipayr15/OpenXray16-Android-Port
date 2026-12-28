@@ -5,6 +5,9 @@
 #include "stdafx.h"
 
 #include <gli/gli.hpp>
+#ifdef __ANDROID__
+#include "Layers/xrRender/AndroidTextureDecode.h"
+#endif
 
 namespace xray::render::RENDER_NAMESPACE
 {
@@ -31,7 +34,7 @@ gli::texture DecodeTextureES(const gli::texture& texture)
     switch (texture.target())
     {
     case gli::TARGET_2D:
-        return gli::convert(gli::texture2d(texture), gli::FORMAT_RGBA8_UNORM_PACK8);
+        return AndroidTexture::Decode(gli::texture2d(texture));
     case gli::TARGET_CUBE:
         return gli::convert(gli::texture_cube(texture), gli::FORMAT_RGBA8_UNORM_PACK8);
     case gli::TARGET_3D:

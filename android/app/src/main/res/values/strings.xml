@@ -18,4 +18,5 @@
     <string name="startup_elapsed">%1$d мин %2$02d с · Первый запуск может занять несколько минут</string>
     <string name="startup_slow">Нет изменений %1$d с · Если запуск не продолжится, сохраните ZIP в лаунчере</string>
     <string name="startup_access">Не удалось прочитать папку. Выберите её заново и проверьте доступ.</string>
+    <string name="texture_upload_progress">Загрузка текстур · %1$d / %2$d</string>
 </resources>

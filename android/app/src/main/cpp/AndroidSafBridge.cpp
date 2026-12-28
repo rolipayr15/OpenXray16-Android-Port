@@ -181,6 +181,21 @@ bool AndroidSafSyncLoose(const char* prefix)
     return success && !failed;
 }
 
+void AndroidTextureProgress(int done, int total)
+{
+    JNIEnv* env = nullptr;
+    jobject activity = nullptr;
+    jclass cls = nullptr;
+    if (!GetActivity(env, activity, cls))
+        return;
+    jmethodID method = env->GetMethodID(cls, "textureProgress", "(II)V");
+    if (method)
+        env->CallVoidMethod(activity, method, done, total);
+    ClearPendingException(env, "texture progress");
+    env->DeleteLocalRef(cls);
+    env->DeleteLocalRef(activity);
+}
+
 void AndroidNotifyFirstFrame()
 {
     JNIEnv* environment = nullptr;

@@ -28,7 +28,7 @@
 
 #include <algorithm>
 #include <android/log.h>
-#include <gli/convert.hpp>
+#include "Layers/xrRender/AndroidTextureDecode.h"
 #include <gli/load.hpp>
 #include <gli/texture2d.hpp>
 #include <imgui.h>
@@ -177,8 +177,7 @@ bool LoadUiTexture(AndroidVulkanRenderDevice& device, const char* requestedName,
 
     // CreateUiTexture uploads only level zero. Avoid decoding the unused DDS mip chain.
     const gli::texture2d baseLevel(gli::texture2d(source), 0, 0);
-    gli::texture2d decoded = gli::convert(
-        baseLevel, gli::FORMAT_RGBA8_UNORM_PACK8);
+    gli::texture2d decoded = AndroidTexture::Decode(baseLevel);
     if (decoded.empty())
         return false;
 

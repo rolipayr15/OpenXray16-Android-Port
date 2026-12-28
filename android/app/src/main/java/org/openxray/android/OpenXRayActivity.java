@@ -35,6 +35,31 @@ public final class OpenXRayActivity extends SDLActivity {
     private final java.util.concurrent.ExecutorService voices =
         java.util.concurrent.Executors.newFixedThreadPool(3);
     private View startup;
+    private TextView textureStatus;
+
+    public void textureProgress(int done, int total) {
+        runOnUiThread(() -> {
+            if (mLayout == null || isFinishing() || isDestroyed()) return;
+            if (total == 0) {
+                if (textureStatus != null) textureStatus.setVisibility(View.GONE);
+                return;
+            }
+            if (textureStatus == null) {
+                textureStatus = new TextView(this);
+                textureStatus.setTextColor(0xffe0ead8);
+                textureStatus.setBackgroundColor(0xcc101610);
+                textureStatus.setPadding(24, 12, 24, 12);
+                android.widget.RelativeLayout.LayoutParams params = new android.widget.RelativeLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                params.addRule(android.widget.RelativeLayout.CENTER_HORIZONTAL);
+                params.addRule(android.widget.RelativeLayout.ALIGN_PARENT_BOTTOM);
+                params.bottomMargin = 48;
+                mLayout.addView(textureStatus, params);
+            }
+            textureStatus.setText(getString(R.string.texture_upload_progress, done, total));
+            textureStatus.setVisibility(View.VISIBLE);
+        });
+    }
     private long started;
 
     // Called via JNI on the first successful present.

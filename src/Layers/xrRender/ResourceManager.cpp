@@ -9,6 +9,10 @@
 
 #include "ResourceManager.h"
 #include "tss.h"
+#ifdef __ANDROID__
+#include <SDL.h>
+void AndroidTextureProgress(int done, int total);
+#endif
 #include "Blender.h"
 #include "Blender_Recorder.h"
 
@@ -364,8 +368,32 @@ void CResourceManager::DeferredUpload()
 #if defined(USE_DX11)
     xr_parallel_for_each(m_textures, [&](auto m_tex) { m_tex.second->Load(); });
 #elif defined(USE_OGL) // XXX: OGL: Set additional contexts for all worker threads?
+#ifdef __ANDROID__
+    const auto start = SDL_GetTicks();
+    auto reported = start;
+    int done = 0;
+    const int total = static_cast<int>(m_textures.size());
+    Msg("* GLES texture upload: %d entries", total);
+#endif
     for (auto& texture : m_textures)
+    {
         texture.second->Load();
+#ifdef __ANDROID__
+        ++done;
+        const auto now = SDL_GetTicks();
+        if (now - reported >= 500)
+        {
+            reported = now;
+            Msg("* GLES texture upload: %d/%d in %u ms", done, total, now - start);
+            ::AndroidTextureProgress(done, total);
+        }
+#endif
+    }
+#ifdef __ANDROID__
+    if (reported != start)
+        ::AndroidTextureProgress(0, 0);
+    Msg("* GLES texture upload complete: %d in %u ms", done, SDL_GetTicks() - start);
+#endif
 #else
 #   error No graphics API selected or enabled!
 #endif

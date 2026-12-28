@@ -21,7 +21,7 @@
 #include "Common/LevelStructure.hpp"
 #include "Common/d3d9compat.hpp"
 
-#include <gli/convert.hpp>
+#include "Layers/xrRender/AndroidTextureDecode.h"
 #include <gli/load.hpp>
 #include <gli/texture2d.hpp>
 #include <SDL.h>
@@ -1210,9 +1210,26 @@ void AndroidVulkanRenderDevice::level_Load(IReader* level)
                 {
                     visual->r(&draw.transform, sizeof(draw.transform));
                     draw.materialFlags |= 8u | 16u;
-                    const Fvector localCenter = draw.boundsCenter;
-                    draw.transform.transform_tiny(draw.boundsCenter, localCenter);
-                    draw.boundsRadius *= MaximumTransformScale(draw.transform);
+                    // The GL graph uses the OGF sphere directly in world space.
+                    // Transforming it again culled trees at unrelated positions.
+                    // Derive a conservative world sphere from the actual local
+                    // vertices so modded levels with local headers work too.
+                    if (vertexCount)
+                    {
+                        Fbox box;
+                        box.invalidate();
+                        for (std::uint32_t i = 0; i < vertexCount; ++i)
+                        {
+                            const auto& vertex = vertices[draw.vertexOffset + i];
+                            Fvector point;
+                            point.set(vertex.x, vertex.y, vertex.z);
+                            box.modify(point);
+                        }
+                        Fvector center;
+                        box.getsphere(center, draw.boundsRadius);
+                        draw.transform.transform_tiny(draw.boundsCenter, center);
+                        draw.boundsRadius *= MaximumTransformScale(draw.transform);
+                    }
                 }
                 if (hasHeader && header.shader_id < materials.size())
                 {
@@ -1601,7 +1618,7 @@ AndroidVulkanUiTexture AndroidVulkanRenderDevice::LoadSkyFaceSet(const char* nam
     for (unsigned face = 0; face < 6; ++face)
     {
         const gli::texture2d view(source, source.format(), 0, 0, face, face, level, level);
-        const auto pixels = gli::convert(view, gli::FORMAT_RGBA8_UNORM_PACK8);
+        const auto pixels = AndroidTexture::Decode(view);
         if (pixels.empty())
             return 0;
         for (unsigned row = 0; row < size; ++row)
