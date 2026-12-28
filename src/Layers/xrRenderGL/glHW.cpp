@@ -1,5 +1,6 @@
 #ifdef __ANDROID__
 void AndroidNotifyFirstFrame();
+void AndroidWorldPresented();
 bool AndroidGlesExtent(int& width, int& height);
 #endif
 // glHW.cpp: implementation of the OpenGL specialisation of CHW.
@@ -302,6 +303,7 @@ void CHW::Present()
         frameCount = 0;
         intervalStart = now;
     }
+    ::AndroidWorldPresented();
     static bool firstSwap = true;
     if (firstSwap)
     {

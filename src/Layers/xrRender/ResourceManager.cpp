@@ -12,6 +12,7 @@
 #ifdef __ANDROID__
 #include <SDL.h>
 void AndroidTextureProgress(int done, int total);
+void AndroidBeginWorldProgress();
 #endif
 #include "Blender.h"
 #include "Blender_Recorder.h"
@@ -391,7 +392,7 @@ void CResourceManager::DeferredUpload()
     }
 #ifdef __ANDROID__
     if (reported != start)
-        ::AndroidTextureProgress(0, 0);
+        ::AndroidBeginWorldProgress();
     Msg("* GLES texture upload complete: %d in %u ms", done, SDL_GetTicks() - start);
 #endif
 #else

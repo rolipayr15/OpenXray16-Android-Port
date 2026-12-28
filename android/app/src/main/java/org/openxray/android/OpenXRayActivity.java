@@ -56,7 +56,8 @@ public final class OpenXRayActivity extends SDLActivity {
                 params.bottomMargin = 48;
                 mLayout.addView(textureStatus, params);
             }
-            textureStatus.setText(getString(R.string.texture_upload_progress, done, total));
+            textureStatus.setText(total < 0 ? getString(R.string.world_object_progress, done) :
+                getString(R.string.texture_upload_progress, done, total));
             textureStatus.setVisibility(View.VISIBLE);
         });
     }

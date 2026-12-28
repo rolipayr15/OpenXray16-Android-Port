@@ -1241,6 +1241,53 @@ void AndroidVulkanRenderDevice::add_Visual(
     if (!AndroidBuildModelGeometry(visual, geometry))
         return;
 
+    // Project the animated mesh along sunlight onto its supporting triangle.
+    // One collision query per nearby skeleton, shared by all its mesh parts.
+    Fmatrix shadowWvp;
+    bool castShadow = false;
+    if (!hud && visual->dcast_PKinematics() && g_pGameLevel && g_pGamePersistent &&
+        Device.vCameraPosition.distance_to_sqr(transform.c) < 25.f * 25.f)
+    {
+        const auto& env = g_pGamePersistent->Environment().CurrentEnv;
+        const Fvector& sun = env.sun_dir;
+        const auto* collision = g_pGameLevel->ObjectSpace.GetStaticModel();
+        if (collision && sun.y < -0.18f && env.sun_color.x + env.sun_color.y + env.sun_color.z > 0.05f)
+        {
+            Fvector origin = transform.c;
+            origin.y += 0.35f;
+            Fvector down;
+            down.set(0.f, -1.f, 0.f);
+            CDB::COLLIDER ground;
+            ground.ray_query(CDB::OPT_ONLYNEAREST, collision, origin, down, 2.5f);
+            if (ground.r_count())
+            {
+                const auto& hit = *ground.r_begin();
+                Fvector a, b, n;
+                a.sub(hit.verts[1], hit.verts[0]);
+                b.sub(hit.verts[2], hit.verts[0]);
+                n.crossproduct(a, b).normalize_safe();
+                if (n.y < 0.f)
+                    n.mul(-1.f);
+                const float incidence = n.dotproduct(sun);
+                if (n.y > 0.65f && incidence < -0.22f)
+                {
+                    Fmatrix projected = transform;
+                    auto flatten = [&](Fvector& axis, float plane)
+                    {
+                        const float t = (plane - n.dotproduct(axis)) / incidence;
+                        axis.mad(sun, t);
+                    };
+                    flatten(projected.i, 0.f);
+                    flatten(projected.j, 0.f);
+                    flatten(projected.k, 0.f);
+                    flatten(projected.c, n.dotproduct(hit.verts[0]) + 0.012f);
+                    shadowWvp.mul(Device.mFullTransform, projected);
+                    castShadow = true;
+                }
+            }
+        }
+    }
+
     static_assert(sizeof(AndroidModelVertex) == sizeof(AndroidVulkanWorldVertex));
     static_assert(std::is_trivially_copyable_v<AndroidModelVertex>);
     for (const AndroidModelGeometry& part : geometry)
@@ -1321,6 +1368,12 @@ void AndroidVulkanRenderDevice::add_Visual(
             sizeof(draw.worldViewProjection));
         CopyWorldRotation(transform, draw.worldRotation);
         dynamicDraws.push_back(draw);
+        if (castShadow)
+        {
+            draw.materialFlags = 1024u;
+            std::memcpy(draw.worldViewProjection, &shadowWvp._11, sizeof(draw.worldViewProjection));
+            dynamicDraws.push_back(draw);
+        }
     }
 }
 void AndroidVulkanRenderDevice::add_StaticWallmark(const wm_shader&, const Fvector&, float, CDB::TRI*, Fvector*) {}

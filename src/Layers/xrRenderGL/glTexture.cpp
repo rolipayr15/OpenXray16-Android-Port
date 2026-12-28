@@ -155,7 +155,22 @@ GLuint CRender::texture_load(LPCSTR fRName, u32& ret_msize, GLenum& ret_desc)
     // Game textures are BCn (DXT); most mobile GPUs only sample ETC2/ASTC.
     // Decode formats the driver cannot sample instead of uploading garbage.
     if (!IsCompressedFormatSampleableES(texture.format()) && gli::has_decoder(texture.format()))
+    {
+        // Select authored DDS mips before expanding BC blocks to RGBA. Keep UI,
+        // fonts, single-level assets and cube maps at native resolution.
+        if (texture.target() == gli::TARGET_2D && texture.levels() > 1 &&
+            !strstr(fn, "\\ui\\") && !strstr(fn, "/ui/") && !strstr(fn, "font"))
+        {
+            const int limit = strstr(fRName, "_bump") ? 256 : 512;
+            size_t first = 0;
+            while (first + 1 < texture.levels() &&
+                (texture.extent(first).x > limit || texture.extent(first).y > limit))
+                ++first;
+            if (first)
+                texture = gli::texture2d(gli::texture2d(texture), first, texture.levels() - 1);
+        }
         texture = DecodeTextureES(texture);
+    }
     gli::gl GL(gli::gl::PROFILE_ES30);
 #else
     gli::gl GL(gli::gl::PROFILE_GL33);

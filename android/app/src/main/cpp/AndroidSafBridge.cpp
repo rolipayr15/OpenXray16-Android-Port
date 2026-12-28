@@ -4,6 +4,7 @@
 #include "AndroidSafBridge.hpp"
 
 #include <SDL_system.h>
+#include <SDL_timer.h>
 
 #include <android/log.h>
 #include <jni.h>
@@ -194,6 +195,39 @@ void AndroidTextureProgress(int done, int total)
     ClearPendingException(env, "texture progress");
     env->DeleteLocalRef(cls);
     env->DeleteLocalRef(activity);
+}
+
+// Loading, network spawn and GLES present run on the SDL main thread.
+namespace
+{
+thread_local int worldFramesLeft = 0;
+thread_local int worldObjects = 0;
+thread_local Uint32 lastWorldReport = 0;
+}
+void AndroidBeginWorldProgress()
+{
+    worldFramesLeft = 12;
+    worldObjects = 0;
+    lastWorldReport = SDL_GetTicks();
+    AndroidTextureProgress(0, -1);
+}
+void AndroidWorldObjectReady()
+{
+    if (!worldFramesLeft)
+        return;
+    ++worldObjects;
+    worldFramesLeft = 12;
+    const Uint32 now = SDL_GetTicks();
+    if (now - lastWorldReport >= 400)
+    {
+        AndroidTextureProgress(worldObjects, -1);
+        lastWorldReport = now;
+    }
+}
+void AndroidWorldPresented()
+{
+    if (worldFramesLeft && --worldFramesLeft == 0)
+        AndroidTextureProgress(0, 0);
 }
 
 void AndroidNotifyFirstFrame()

@@ -3,6 +3,7 @@
 #include "Level.h"
 #ifdef __ANDROID__
 #include <chrono>
+void AndroidWorldObjectReady();
 #endif
 #include "game_cl_base.h"
 #include "NET_Queue.h"
@@ -121,6 +122,7 @@ void CLevel::g_sv_Spawn(CSE_Abstract* E)
 #ifdef __ANDROID__
     const auto spawnMs = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - startSpawn).count();
+    ::AndroidWorldObjectReady();
     if (spawnMs >= 50)
         Msg("Slow spawn %s id=%u took %lld ms", E->s_name.c_str(), unsigned(E->ID), (long long)spawnMs);
 #endif

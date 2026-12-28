@@ -36,6 +36,16 @@ vec3 sampleSky(sampler2D atlas)
 
 void main()
 {
+    if ((constants.materialFlags & 1024u) != 0u)
+    {
+        vec3 sun = decodeColumn(constants.lighting[2]).rgb;
+        float opacity = 0.36 * smoothstep(0.02, 0.55, max(sun.r, max(sun.g, sun.b)));
+        opacity *= 1.0 - smoothstep(17.0, 25.0, 1.0 / gl_FragCoord.w);
+        if (opacity < 0.01 || texture(baseTexture, vertexTexcoord).a < 0.18)
+            discard;
+        outputColor = vec4(0.015, 0.02, 0.035, opacity);
+        return;
+    }
     if ((constants.materialFlags & 128u) != 0u)
     {
         vec3 sky = mix(sampleSky(baseTexture), sampleSky(lightmapTexture), clamp(constants.detailScale, 0.0, 1.0));
