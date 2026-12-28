@@ -45,6 +45,7 @@
             android:screenOrientation="sensorLandscape" android:launchMode="singleTop" />
         <activity
             android:name=".OpenXRayActivity"
+            android:process=":engine"
             android:alwaysRetainTaskState="true"
             android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:exported="false"

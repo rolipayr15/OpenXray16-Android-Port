@@ -93,6 +93,11 @@ public final class OpenXRayActivity extends SDLActivity {
                 }
             }
             diagnostics.stop();
+            // SDL and xrEngine keep process-global renderer and plugin state.
+            // Only retire the dedicated game process after SDL has joined.
+            if (android.os.Build.VERSION.SDK_INT >= 28 && isFinishing() && !isChangingConfigurations() &&
+                    (getPackageName() + ":engine").equals(android.app.Application.getProcessName()))
+                System.exit(0);
         }
     }
 

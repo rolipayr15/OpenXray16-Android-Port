@@ -376,6 +376,9 @@ void CRender::create()
     o.noshadows = (strstr(Core.Params, "-noshadows")) ? TRUE : FALSE;
     o.Tshadows = (strstr(Core.Params, "-tsh")) ? TRUE : FALSE;
     o.oldshadowcascades = must_enable_old_cascades() || ps_r2_ls_flags_ext.test(R2FLAGEXT_SUN_OLD);
+#ifdef XR_PLATFORM_ANDROID
+    Msg("* GLES sun: oldCascades=%d filter=%d map=%u", int(o.oldshadowcascades), int(o.sunfilter), unsigned(o.smapsize));
+#endif
     o.mblur = (strstr(Core.Params, "-mblur")) ? TRUE : FALSE;
     o.distortion_enabled = (strstr(Core.Params, "-nodistort")) ? FALSE : TRUE;
     o.distortion = o.distortion_enabled;

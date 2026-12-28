@@ -17,7 +17,7 @@ static Fvector3 corners[8] =
     { +1, -1, +1   }, { +1, -1, 0.7f }
 };
 
-static u16 facetable[16][3] =
+static constexpr u16 facetable[][3] =
 {
     { 3, 2, 1 },
     { 3, 1, 0 },
@@ -528,6 +528,8 @@ void CRenderTarget::accum_direct_cascade(CBackend& cmd_list, u32 sub_phase, Fmat
         j1.set(scale_X, scale_X).add(offset);
 
         // Fill vertex buffer
+        // The shared index stream may already contain other draws this frame.
+        constexpr u32 triangleCount = sizeof(accum_direct::facetable) / sizeof(accum_direct::facetable[0]);
         u32 i_offset;
         {
             u16* pib = RImplementation.Index.Lock(sizeof(accum_direct::facetable) / sizeof(u16), i_offset);
@@ -637,7 +639,7 @@ void CRenderTarget::accum_direct_cascade(CBackend& cmd_list, u32 sub_phase, Fmat
             // RCache.set_Stencil	(TRUE,D3DCMP_LESSEQUAL,dwLightMarkerID,0xff,0x00);
             cmd_list.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0xff, st_mask,
                 D3DSTENCILOP_KEEP, st_pass, D3DSTENCILOP_KEEP);
-            cmd_list.Render(D3DPT_TRIANGLELIST, Offset, 0, 8, 0, 16);
+            cmd_list.Render(D3DPT_TRIANGLELIST, Offset, 0, 8, i_offset, triangleCount);
         }
         else
         {
@@ -645,7 +647,7 @@ void CRenderTarget::accum_direct_cascade(CBackend& cmd_list, u32 sub_phase, Fmat
             // RCache.set_Stencil	(TRUE,D3DCMP_EQUAL,dwLightMarkerID,0xff,0x00);
             cmd_list.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID, 0xff, st_mask,
                 D3DSTENCILOP_KEEP, st_pass, D3DSTENCILOP_KEEP);
-            cmd_list.Render(D3DPT_TRIANGLELIST, Offset, 0, 8, 0, 16);
+            cmd_list.Render(D3DPT_TRIANGLELIST, Offset, 0, 8, i_offset, triangleCount);
 
             // per sample
             if (RImplementation.o.msaa_opt)
@@ -662,7 +664,7 @@ void CRenderTarget::accum_direct_cascade(CBackend& cmd_list, u32 sub_phase, Fmat
                 cmd_list.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0xff, st_mask,
                     D3DSTENCILOP_KEEP, st_pass, D3DSTENCILOP_KEEP);
                 cmd_list.set_CullMode(CULL_NONE);
-                cmd_list.Render(D3DPT_TRIANGLELIST, Offset, 0, 8, 0, 16);
+                cmd_list.Render(D3DPT_TRIANGLELIST, Offset, 0, 8, i_offset, triangleCount);
             }
             else
             {

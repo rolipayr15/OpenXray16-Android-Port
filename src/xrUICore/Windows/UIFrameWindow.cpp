@@ -43,6 +43,19 @@ bool CUIFrameWindow::InitTextureEx(pcstr texture, pcstr shader, bool fatal /*= t
 {
     string256 buf;
 
+#ifdef XR_PLATFORM_ANDROID
+    // Optional frame probes may target a line or a single atlas sprite.
+    // Do not try to load missing sub-rectangles as standalone DDS files.
+    if (!fatal)
+    {
+        for (pcstr suffix : { "_back", "_l", "_r", "_t", "_b", "_lt", "_rb", "_rt", "_lb" })
+            if (!CUITextureMaster::ItemExist(strconcat(sizeof(buf), buf, texture, suffix)))
+            {
+                m_bTextureVisible = false;
+                return false;
+            }
+    }
+#endif
     const bool back_exist = CUITextureMaster::InitTexture(strconcat(sizeof(buf), buf, texture, "_back"), shader, m_shader, m_tex_rect[fmBK]);
     const bool left_exist = CUITextureMaster::InitTexture(strconcat(sizeof(buf), buf, texture, "_l"), shader, m_shader, m_tex_rect[fmL]);
     const bool right_exist = CUITextureMaster::InitTexture(strconcat(sizeof(buf), buf, texture, "_r"), shader, m_shader, m_tex_rect[fmR]);

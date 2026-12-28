@@ -23,6 +23,11 @@ bool CUIFrameLineWnd::InitTextureEx(pcstr texture, pcstr shader, bool fatal /*= 
     strconcat(first, texture, "_b");
     strconcat(second, texture, "_e");
 
+#ifdef XR_PLATFORM_ANDROID
+    if (!fatal && (!CUITextureMaster::ItemExist(back) || !CUITextureMaster::ItemExist(first) ||
+        !CUITextureMaster::ItemExist(second)))
+        return false;
+#endif
     const bool back_exist = CUITextureMaster::InitTexture(back, shader, m_shader[flBack], m_tex_rect[flBack]);
     const bool b_exist = CUITextureMaster::InitTexture(first, shader, m_shader[flFirst], m_tex_rect[flFirst]);
     const bool e_exist = CUITextureMaster::InitTexture(second, shader, m_shader[flSecond], m_tex_rect[flSecond]);

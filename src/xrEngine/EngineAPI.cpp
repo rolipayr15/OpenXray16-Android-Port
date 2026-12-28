@@ -116,6 +116,11 @@ void CEngineAPI::Destroy()
         gameModule->finalize();
 
     selectedRenderer = nullptr;
+#ifdef XR_PLATFORM_ANDROID
+    // The host provides one module per run. Never retain its address for a restart.
+    renderModes.clear();
+    VidQualityToken.clear();
+#endif
 
     pCreate = nullptr;
     pDestroy = nullptr;
